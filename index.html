@@ -79,7 +79,7 @@
             line-height: 1.4;
         }
 
-        /* カメラ・確認ステージ */
+        /* カメラ・パノラマ表示ステージ */
         .stage-wrap {
             position: relative;
             width: 100%;
@@ -87,7 +87,7 @@
             border-radius: 10px;
             overflow: hidden;
             margin-bottom: 10px;
-            min-height: 220px;
+            min-height: 210px;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -104,19 +104,50 @@
             height: 100%;
             pointer-events: none;
         }
-        #reviewCanvas {
-            width: 100%;
-            height: auto;
+        #panoPreviewWrap {
             display: none;
-            touch-action: none;
-            cursor: crosshair;
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            background: #111;
+            text-align: center;
+        }
+        #panoPreviewImg {
+            display: block;
+            height: 240px;
+            width: auto;
+            min-width: 100%;
+            object-fit: contain;
+            cursor: pointer;
+        }
+        .pano-hint {
+            font-size: 0.74rem;
+            color: #cfd8dc;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 4px 8px;
+            text-align: center;
         }
         .stage-placeholder {
             color: #cfd8dc;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             text-align: center;
-            padding: 36px 16px;
-            line-height: 1.6;
+            padding: 32px 16px;
+            line-height: 1.65;
+        }
+
+        /* シャッターフラッシュ演出 */
+        .shutter-flash {
+            position: absolute;
+            inset: 0;
+            background: #fff;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 10;
+            transition: opacity 0.25s ease-out;
+        }
+        .shutter-flash.flash-on {
+            opacity: 0.75;
+            transition: none;
         }
 
         /* ライブ本数HUD（カメラ左上） */
@@ -145,7 +176,7 @@
             border: none;
             border-radius: 8px;
             font-weight: bold;
-            font-size: 0.96rem;
+            font-size: 0.95rem;
             color: #fff;
             cursor: pointer;
             text-align: center;
@@ -156,7 +187,6 @@
         .btn-green { background: #2e7d32; }
         .btn-blue { background: #1565c0; }
         .btn-orange { background: #e65100; }
-        .btn-red { background: #c62828; }
         .btn-teal { background: #00796b; }
         .btn-gray { background: #607d8b; }
         .btn-line { background: #06c755; }
@@ -164,11 +194,6 @@
             background: #fff;
             color: #37474f;
             border: 1.5px solid #90a4ae;
-        }
-        .btn-outline.active-toggle {
-            background: #fff8e1;
-            color: #e65100;
-            border-color: #ff9800;
         }
         .btn-row { display: flex; gap: 8px; margin-bottom: 8px; }
         .btn-row > * { flex: 1; margin-bottom: 0; }
@@ -180,37 +205,8 @@
             padding: 10px;
             margin-bottom: 10px;
         }
-        .panel-review {
-            background: #fff3e0;
-            border: 2px solid #ffb74d;
-            display: none;
-        }
-        .panel-title {
-            font-size: 0.85rem;
-            font-weight: bold;
-            margin-bottom: 8px;
-            color: #33691e;
-            text-align: center;
-        }
-        .input-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            margin-bottom: 8px;
-        }
-        .input-row label { font-size: 0.85rem; font-weight: bold; color: #37474f; white-space: nowrap; }
-        select {
-            flex: 1;
-            padding: 8px;
-            border: 1px solid #b0bec5;
-            border-radius: 6px;
-            font-size: 0.9rem;
-            background: #fff;
-            font-weight: bold;
-        }
 
-        /* 撮影済みエリア一覧 */
+        /* 撮影・読込済みエリア一覧 */
         .shots-section { display: none; margin-top: 10px; }
         .shots-header {
             display: flex;
@@ -241,7 +237,7 @@
         }
         .shot-meta {
             padding: 6px 8px;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -283,24 +279,30 @@
             display: none;
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.75);
+            background: rgba(0, 0, 0, 0.78);
             z-index: 99;
-            padding: 16px;
+            padding: 14px;
             overflow-y: auto;
         }
         .modal-inner {
             background: #fff;
-            max-width: 520px;
+            max-width: 560px;
             margin: 5% auto;
             border-radius: 12px;
             padding: 14px;
             text-align: center;
         }
+        .modal-img-scroll {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            margin-bottom: 10px;
+        }
         .modal-inner img {
             width: 100%;
             border-radius: 8px;
             border: 1px solid #ccc;
-            margin-bottom: 10px;
+            display: block;
         }
     </style>
 </head>
@@ -308,8 +310,8 @@
 
 <div class="card">
     <div class="header">
-        <h2>🪵 丸太本数 v0.1</h2>
-        <span class="badge">YOLOX-S 準リアルタイム</span>
+        <h2>🪵 丸太本数 v0.2</h2>
+        <span class="badge">ライブ / パノラマ対応</span>
     </div>
 
     <!-- 累計カウンター -->
@@ -318,91 +320,64 @@
             累計 <span class="total-num" id="grandTotalEl">0</span> 本
         </div>
         <div class="total-sub">
-            撮影エリア: <b id="shotCountEl">0</b> 枚<br>
+            登録エリア: <b id="shotCountEl">0</b> 枚<br>
             <span id="gpsStatusShort">📍 GPS待機中</span>
         </div>
     </div>
 
-    <div id="status-text">「📷 ライブカメラ起動」を押して計測を始めます</div>
+    <div id="status-text">「ライブカメラ起動」または「パノラマ写真読込」を選んでください</div>
 
-    <!-- ライブカメラ / 撮影確認エリア -->
+    <!-- ライブカメラ / パノラマ結果ステージ -->
     <div class="stage-wrap" id="stageWrap">
         <div class="stage-placeholder" id="stagePlaceholder">
-            カメラをかざすだけで丸太の本数を自動カウントします。<br>
-            大量の椪積は横へ移動しながら連続撮影して合算できます。
+            <b>📷 ライブカメラ：</b>黄色の枠内で連続カウント<br>
+            <b>🌄 パノラマ読込：</b>横長写真を自動分割して一括カウント<br>
+            どちらの結果もそのままLINE等で共有できます。
         </div>
         <video id="videoEl" playsinline autoplay muted style="display:none;"></video>
         <canvas id="overlayCanvas" style="display:none;"></canvas>
-        <canvas id="reviewCanvas"></canvas>
+        <div id="panoPreviewWrap">
+            <img id="panoPreviewImg" alt="パノラマ解析結果" onclick="openLatestShotPreview()">
+            <div class="pano-hint">↔ 横スクロールで確認 / タップで拡大プレビュー</div>
+        </div>
+        <div class="shutter-flash" id="shutterFlash"></div>
         <div class="live-hud" id="liveHud">
-            現在 <span class="hud-num" id="liveCountNum">0</span> 本<span class="hud-sec" id="liveSecText"></span>
+            枠内 <span class="hud-num" id="liveCountNum">0</span> 本<span class="hud-sec" id="liveSecText"></span>
         </div>
     </div>
 
-    <!-- 【ライブ操作パネル】 -->
-    <div class="panel" id="livePanel">
-        <div class="btn-row">
-            <button type="button" class="btn btn-green" id="btnStartCamera" onclick="startLiveCamera()">📷 ライブカメラ起動</button>
-            <button type="button" class="btn btn-gray" id="btnPauseLive" onclick="togglePauseLive()" style="display:none;">⏸ 一時停止</button>
-        </div>
-
-        <button type="button" class="btn btn-orange" id="btnCapture" onclick="captureCurrentFrame()" style="display:none; font-size:1.05rem; padding:14px;">
-            📸 この画面を撮影して確定・調整へ
+    <!-- 【操作パネル】 -->
+    <div class="panel" id="controlPanel">
+        <!-- ライブ起動 / 復帰ボタン -->
+        <button type="button" class="btn btn-green" id="btnStartCamera" onclick="startOrResumeLiveCamera()" style="font-size:1.02rem; padding:13px;">
+            📷 ライブカメラ起動
         </button>
 
-        <div class="btn-row">
-            <button type="button" class="btn btn-outline" id="btnGuideBox" onclick="toggleGuideBox()" style="padding:8px 6px; font-size:0.82rem;">
-                ⬜ 中央枠のみ: OFF
-            </button>
-            <button type="button" class="btn btn-outline active-toggle" id="btnOverlapGuide" onclick="toggleOverlapGuide()" style="padding:8px 6px; font-size:0.82rem;">
-                👻 つなぎ目透かし: ON
-            </button>
-        </div>
+        <!-- ライブ撮影シャッター（ライブ表示中のみ出現） -->
+        <button type="button" class="btn btn-orange" id="btnCapture" onclick="captureAndAddShot()" style="display:none; font-size:1.05rem; padding:14px;">
+            📸 この枠内を撮影して合計へ加算
+        </button>
 
-        <div class="input-row">
-            <label for="confSelect">🎯 検出感度</label>
-            <select id="confSelect" onchange="onConfidenceChanged()">
-                <option value="0.15">甘め・多めに検出 (15%以上)</option>
-                <option value="0.25" selected>標準バランス (25%以上)</option>
-                <option value="0.45">厳しめ・確実のみ (45%以上)</option>
-            </select>
-        </div>
+        <!-- パノラマ写真読込（いつでも切替・読込可能） -->
+        <label class="btn btn-blue" id="btnLoadPanoLabel" style="font-size:0.98rem; padding:12px;">
+            🌄 パノラマ写真読込（自動分割カウント）
+            <input type="file" id="panoFileInput" accept="image/*" style="display:none;">
+        </label>
 
         <div class="btn-row" style="margin-bottom:0;">
-            <label class="btn btn-outline" style="padding:8px 6px; font-size:0.82rem; margin-bottom:0;">
-                🖼️ 写真からテスト読込
-                <input type="file" id="testImageInput" accept="image/*" style="display:none;">
-            </label>
-            <button type="button" class="btn btn-outline" id="btnRefreshGps" onclick="requestGps(true)" style="padding:8px 6px; font-size:0.82rem;">
+            <button type="button" class="btn btn-gray" id="btnPauseLive" onclick="togglePauseLive()" style="display:none; padding:9px 6px; font-size:0.86rem;">
+                ⏸ 一時停止
+            </button>
+            <button type="button" class="btn btn-outline" id="btnRefreshGps" onclick="requestGps(true)" style="padding:9px 6px; font-size:0.86rem;">
                 📍 GPS再取得
             </button>
         </div>
     </div>
 
-    <!-- 【撮影確認・消しゴム微調整パネル】 -->
-    <div class="panel panel-review" id="reviewPanel">
-        <div class="panel-title" style="color:#c62828;">
-            ⚪ このエリア：<span id="reviewCountNum" style="font-size:1.25rem;">0</span> 本（誤検知やかぶり丸太はタップ／なぞりで消去）
-        </div>
-
-        <div class="btn-row">
-            <button type="button" class="btn btn-outline" id="btnUndoErase" onclick="undoReviewErase()" disabled style="padding:9px 6px; font-size:0.88rem;">
-                ↩️ 消去を戻す
-            </button>
-            <button type="button" class="btn btn-gray" onclick="discardReview()" style="padding:9px 6px; font-size:0.88rem;">
-                🔄 撮り直す
-            </button>
-        </div>
-
-        <button type="button" class="btn btn-green" onclick="commitShotAndContinue()" style="font-size:1.05rem; padding:14px; margin-bottom:0;">
-            ➕ 合計へ加算して次のエリアへ
-        </button>
-    </div>
-
-    <!-- 【撮影済みエリア一覧 ＆ LINE共有セクション】 -->
+    <!-- 【確定済みエリア一覧 ＆ LINE共有セクション】 -->
     <div class="shots-section" id="shotsSection">
         <div class="shots-header">
-            <h3>📸 確定済みエリア一覧（タップで拡大）</h3>
+            <h3>📸 確定済み一覧（タップで拡大）</h3>
             <button type="button" class="btn btn-outline" onclick="clearAllShots()" style="width:auto; padding:4px 10px; font-size:0.76rem; margin:0; color:#c62828; border-color:#ef9a9a;">
                 🗑️ 全リセット
             </button>
@@ -424,21 +399,23 @@
     </div>
 
     <div class="gps-line" id="gpsDetailLine">GPS未取得（撮影・共有時に自動で取得します）</div>
-    <div class="license-note">ONNX Runtime Web (MIT) / YOLOX-S Custom Model v47 (Apache-2.0)</div>
+    <div class="license-note">ONNX Runtime Web (MIT) / YOLOX-S Custom Model v47 (Apache-2.0) / 検出感度: 多め(15%)固定</div>
 </div>
 
 <!-- 確定済み写真の拡大プレビュー -->
-<div class="modal" id="previewModal" onclick="closePreviewModal(event)">
+<div class="modal" id="previewModal" onclick="closePreviewModal()">
     <div class="modal-inner" onclick="event.stopPropagation()">
         <h3 id="previewModalTitle" style="margin:0 0 8px; color:#1b5e20; font-size:1rem;">エリア確認</h3>
-        <img id="previewModalImg" alt="証拠写真プレビュー">
+        <div class="modal-img-scroll">
+            <img id="previewModalImg" alt="証拠写真プレビュー">
+        </div>
         <button type="button" class="btn btn-gray" onclick="closePreviewModal()" style="margin-bottom:0;">閉じる</button>
     </div>
 </div>
 
 <script>
     // ============================================================
-    // YOLOX-S 設定（既存アプリ v47 モデルと完全互換）
+    // YOLOX-S 設定（v47 モデル・多め検出 15% 固定・中央枠常時ON）
     // ============================================================
     const ONNX_MODEL_PARTS = [
         './yolox_s_log.onnx.part1',
@@ -447,46 +424,39 @@
     const MODEL_CACHE_NAME = 'log-count-yolox-v47';
     const ORT_WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/';
     const MODEL_INPUT_SIZE = 640;
+    const CONF_THRESHOLD = 0.15; // 多め検出 (15%以上) 固定
     const IOU_THRESHOLD = 0.50;
-    const MAX_OBJECTS = 2000;
-    const OVERLAP_RATIO = 0.18; // 直前ショットの右端18%を次の左端へ透かし表示
+    const PANO_MERGE_IOU = 0.45;
+    const MAX_OBJECTS_TILE = 2000;
+    const MAX_OBJECTS_TOTAL = 5000;
 
     // DOM要素
     const videoEl = document.getElementById('videoEl');
     const overlayCanvas = document.getElementById('overlayCanvas');
     const overlayCtx = overlayCanvas.getContext('2d');
-    const reviewCanvas = document.getElementById('reviewCanvas');
-    const reviewCtx = reviewCanvas.getContext('2d');
+    const panoPreviewWrap = document.getElementById('panoPreviewWrap');
+    const panoPreviewImg = document.getElementById('panoPreviewImg');
     const statusText = document.getElementById('status-text');
     const stagePlaceholder = document.getElementById('stagePlaceholder');
     const liveHud = document.getElementById('liveHud');
     const liveCountNum = document.getElementById('liveCountNum');
     const liveSecText = document.getElementById('liveSecText');
+    const shutterFlash = document.getElementById('shutterFlash');
 
     // 推論・キャンバス作業用
     let ortSession = null;
     let prepCanvas = null;
     let frameCanvas = null;
 
-    // カメラ・ライブ状態
+    // モード・カメラ状態
+    let activeMode = 'idle'; // 'idle' | 'live' | 'pano'
     let mediaStream = null;
     let isCameraActive = false;
     let isLiveRunning = false;
     let isLivePaused = false;
     let isInferring = false;
+    let isBusyAction = false;
     let liveLoopToken = 0;
-    let useGuideBox = false;
-    let useOverlapGuide = true;
-    let lastLiveDetections = [];
-    let overlapStripCanvas = null; // 直前ショット右端の切り抜きキャンバス
-
-    // 確認・消しゴム状態
-    let inReviewMode = false;
-    let reviewSourceCanvas = null;
-    let reviewEllipses = [];
-    let reviewUndoStack = [];
-    let isErasing = false;
-    let currentEraseBatch = [];
 
     // 確定済みショット配列＆GPS
     let capturedShots = [];
@@ -620,6 +590,26 @@
         return inter / (areaA + areaB - inter + 1e-6);
     }
 
+    function applyNms(boxes, iouTh, maxKeep) {
+        boxes.sort((a, b) => b.score - a.score);
+        const kept = [];
+        for (let i = 0; i < boxes.length; i++) {
+            const curr = boxes[i];
+            let suppressed = false;
+            for (let j = 0; j < kept.length; j++) {
+                if (calcIoU(curr, kept[j]) > iouTh) {
+                    suppressed = true;
+                    break;
+                }
+            }
+            if (!suppressed) {
+                kept.push(curr);
+                if (kept.length >= maxKeep) break;
+            }
+        }
+        return kept;
+    }
+
     function getGuideRect(w, h) {
         return {
             x1: w * 0.12,
@@ -629,7 +619,7 @@
         };
     }
 
-    function postprocessYoloxOutput(outputTensor, imgW, imgH, confThreshold) {
+    function postprocessYoloxOutput(outputTensor, imgW, imgH, useGuide) {
         const data = outputTensor.data;
         const dims = outputTensor.dims;
         const numAnchors = dims[1];
@@ -638,13 +628,13 @@
 
         const scaleX = imgW / MODEL_INPUT_SIZE;
         const scaleY = imgH / MODEL_INPUT_SIZE;
-        const guide = useGuideBox ? getGuideRect(imgW, imgH) : null;
+        const guide = useGuide ? getGuideRect(imgW, imgH) : null;
 
         const boxes = [];
         for (let i = 0; i < numAnchors; i++) {
             const offset = i * numProps;
             const objConf = data[offset + 4];
-            if (objConf < confThreshold) continue;
+            if (objConf < CONF_THRESHOLD) continue;
 
             let bestClsConf = 0;
             for (let c = 0; c < numClasses; c++) {
@@ -652,7 +642,7 @@
                 if (s > bestClsConf) bestClsConf = s;
             }
             const score = objConf * bestClsConf;
-            if (score < confThreshold) continue;
+            if (score < CONF_THRESHOLD) continue;
 
             const cx = data[offset] * scaleX;
             const cy = data[offset + 1] * scaleY;
@@ -678,29 +668,11 @@
                 });
             }
         }
-
-        boxes.sort((a, b) => b.score - a.score);
-        const kept = [];
-        for (let i = 0; i < boxes.length; i++) {
-            const curr = boxes[i];
-            let suppressed = false;
-            for (let j = 0; j < kept.length; j++) {
-                if (calcIoU(curr, kept[j]) > IOU_THRESHOLD) {
-                    suppressed = true;
-                    break;
-                }
-            }
-            if (!suppressed) {
-                kept.push(curr);
-                if (kept.length >= MAX_OBJECTS) break;
-            }
-        }
-        return kept;
+        return applyNms(boxes, IOU_THRESHOLD, MAX_OBJECTS_TILE);
     }
 
-    async function runInferenceOnCanvas(srcCanvas) {
+    async function runInferenceOnCanvas(srcCanvas, useGuide) {
         await ensureOnnxSession();
-        const conf = parseFloat(document.getElementById('confSelect').value) || 0.25;
         let inputTensor = null;
         let results = null;
         const t0 = performance.now();
@@ -710,7 +682,7 @@
             const outputName = ortSession.outputNames[0] || 'output';
             results = await ortSession.run({ [inputName]: inputTensor });
             const outputTensor = results[outputName];
-            const dets = postprocessYoloxOutput(outputTensor, srcCanvas.width, srcCanvas.height, conf);
+            const dets = postprocessYoloxOutput(outputTensor, srcCanvas.width, srcCanvas.height, useGuide);
             const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
             return { dets, elapsedSec };
         } finally {
@@ -724,10 +696,89 @@
     }
 
     // ============================================================
-    // ライブカメラ起動・ループ制御
+    // 描画ユーティリティ（中央枠・丸太マーカー）
     // ============================================================
-    async function startLiveCamera() {
+    function drawGuideFrame(targetCtx, w, h, withDarkMask) {
+        const g = getGuideRect(w, h);
+        targetCtx.save();
+        if (withDarkMask) {
+            targetCtx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+            targetCtx.fillRect(0, 0, w, g.y1);
+            targetCtx.fillRect(0, g.y2, w, h - g.y2);
+            targetCtx.fillRect(0, g.y1, g.x1, g.y2 - g.y1);
+            targetCtx.fillRect(g.x2, g.y1, w - g.x2, g.y2 - g.y1);
+        }
+        targetCtx.strokeStyle = '#ffeb3b';
+        targetCtx.lineWidth = Math.max(2.5, Math.min(w, h) * 0.004);
+        targetCtx.setLineDash([12, 8]);
+        targetCtx.strokeRect(g.x1, g.y1, g.x2 - g.x1, g.y2 - g.y1);
+        targetCtx.restore();
+    }
+
+    function drawLogMarkers(targetCtx, ellipses, imgW, imgH) {
+        const baseDim = Math.min(imgW, imgH);
+        const lineW = Math.max(1.5, Math.min(3.5, baseDim * 0.0028));
+        const dotR = Math.max(2.0, Math.min(4.8, baseDim * 0.0045));
+
+        targetCtx.save();
+        for (let i = 0; i < ellipses.length; i++) {
+            const e = ellipses[i];
+            targetCtx.beginPath();
+            targetCtx.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, 2 * Math.PI);
+            targetCtx.fillStyle = 'rgba(255, 61, 0, 0.36)';
+            targetCtx.fill();
+            targetCtx.lineWidth = lineW;
+            targetCtx.strokeStyle = '#76ff03';
+            targetCtx.stroke();
+
+            targetCtx.beginPath();
+            targetCtx.arc(e.cx, e.cy, dotR, 0, 2 * Math.PI);
+            targetCtx.fillStyle = '#76ff03';
+            targetCtx.fill();
+        }
+        targetCtx.restore();
+    }
+
+    function drawLiveOverlay(dets) {
+        const w = overlayCanvas.width;
+        const h = overlayCanvas.height;
+        overlayCtx.clearRect(0, 0, w, h);
+        drawGuideFrame(overlayCtx, w, h, true);
+        drawLogMarkers(overlayCtx, dets, w, h);
+    }
+
+    // ============================================================
+    // ライブカメラ起動・復帰・ループ制御
+    // ============================================================
+    async function startOrResumeLiveCamera() {
+        if (isBusyAction) return;
         const btnStart = document.getElementById('btnStartCamera');
+
+        // すでにカメラ起動済み（パノラマ表示からライブへ復帰）
+        if (isCameraActive && mediaStream) {
+            activeMode = 'live';
+            isLivePaused = false;
+            stagePlaceholder.style.display = 'none';
+            panoPreviewWrap.style.display = 'none';
+            videoEl.style.display = 'block';
+            overlayCanvas.style.display = 'block';
+            liveHud.style.display = 'block';
+            videoEl.play().catch(() => {});
+
+            btnStart.style.display = 'none';
+            document.getElementById('btnCapture').style.display = 'block';
+            const btnPause = document.getElementById('btnPauseLive');
+            btnPause.style.display = 'block';
+            btnPause.innerText = '⏸ 一時停止';
+            btnPause.className = 'btn btn-gray';
+
+            statusText.innerText = '✅ ライブ計測中：目印を黄色枠に合わせ「📸 撮影して合計へ加算」を押してください';
+            statusText.style.color = '#2e7d32';
+            startLiveLoop();
+            return;
+        }
+
+        // 初回カメラ起動
         btnStart.disabled = true;
         try {
             await ensureOnnxSession();
@@ -759,24 +810,23 @@
 
             isCameraActive = true;
             isLivePaused = false;
-            inReviewMode = false;
+            activeMode = 'live';
 
             stagePlaceholder.style.display = 'none';
-            reviewCanvas.style.display = 'none';
+            panoPreviewWrap.style.display = 'none';
             videoEl.style.display = 'block';
             overlayCanvas.style.display = 'block';
             liveHud.style.display = 'block';
 
             overlayCanvas.width = videoEl.videoWidth;
             overlayCanvas.height = videoEl.videoHeight;
+            drawLiveOverlay([]);
 
             btnStart.style.display = 'none';
-            document.getElementById('btnPauseLive').style.display = 'block';
             document.getElementById('btnCapture').style.display = 'block';
-            document.getElementById('livePanel').style.display = 'block';
-            document.getElementById('reviewPanel').style.display = 'none';
+            document.getElementById('btnPauseLive').style.display = 'block';
 
-            statusText.innerText = '✅ ライブ計測中：丸太へかざし、構図が決まったら「📸 撮影して確定」を押してください';
+            statusText.innerText = '✅ ライブ計測中：目印を黄色枠に合わせ「📸 撮影して合計へ加算」を押してください';
             statusText.style.color = '#2e7d32';
 
             startLiveLoop();
@@ -790,11 +840,10 @@
     }
 
     function startLiveLoop() {
-        if (!isCameraActive || inReviewMode) return;
+        if (!isCameraActive || activeMode !== 'live' || isBusyAction) return;
         isLiveRunning = true;
         liveLoopToken++;
-        const myToken = liveLoopToken;
-        liveLoopStep(myToken);
+        liveLoopStep(liveLoopToken);
     }
 
     function stopLiveLoop() {
@@ -803,7 +852,7 @@
     }
 
     async function liveLoopStep(token) {
-        if (!isLiveRunning || isLivePaused || inReviewMode || token !== liveLoopToken) return;
+        if (!isLiveRunning || isLivePaused || isBusyAction || activeMode !== 'live' || token !== liveLoopToken) return;
         if (!videoEl.videoWidth || !videoEl.videoHeight) {
             setTimeout(() => liveLoopStep(token), 150);
             return;
@@ -822,9 +871,8 @@
 
         isInferring = true;
         try {
-            const { dets, elapsedSec } = await runInferenceOnCanvas(frameCanvas);
-            if (!isLiveRunning || inReviewMode || token !== liveLoopToken) return;
-            lastLiveDetections = dets;
+            const { dets, elapsedSec } = await runInferenceOnCanvas(frameCanvas, true);
+            if (!isLiveRunning || isBusyAction || activeMode !== 'live' || token !== liveLoopToken) return;
             liveCountNum.innerText = dets.length.toLocaleString();
             liveSecText.innerText = `(${elapsedSec}秒)`;
             drawLiveOverlay(dets);
@@ -834,87 +882,13 @@
             isInferring = false;
         }
 
-        if (isLiveRunning && !isLivePaused && !inReviewMode && token === liveLoopToken) {
-            // UI描画の息継ぎ用に80msあけて次フレームへ
+        if (isLiveRunning && !isLivePaused && !isBusyAction && activeMode === 'live' && token === liveLoopToken) {
             setTimeout(() => liveLoopStep(token), 80);
         }
     }
 
-    function drawLiveOverlay(dets) {
-        const w = overlayCanvas.width;
-        const h = overlayCanvas.height;
-        overlayCtx.clearRect(0, 0, w, h);
-
-        // 1. 連続撮影時の「つなぎ目透かしガイド」（前ショット右端18%を左端に半透明表示）
-        if (useOverlapGuide && overlapStripCanvas) {
-            const stripW = Math.round(w * OVERLAP_RATIO);
-            overlayCtx.save();
-            overlayCtx.globalAlpha = 0.42;
-            overlayCtx.drawImage(overlapStripCanvas, 0, 0, stripW, h);
-            overlayCtx.globalAlpha = 0.9;
-            overlayCtx.strokeStyle = '#00e5ff';
-            overlayCtx.lineWidth = Math.max(2, w * 0.003);
-            overlayCtx.setLineDash([10, 8]);
-            overlayCtx.beginPath();
-            overlayCtx.moveTo(stripW, 0);
-            overlayCtx.lineTo(stripW, h);
-            overlayCtx.stroke();
-
-            const fontSize = Math.max(14, Math.round(w * 0.022));
-            overlayCtx.font = `bold ${fontSize}px sans-serif`;
-            overlayCtx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-            overlayCtx.fillRect(6, h - fontSize - 16, stripW + 85, fontSize + 10);
-            overlayCtx.fillStyle = '#00e5ff';
-            overlayCtx.fillText('← 前の右端に合わせる', 12, h - 10);
-            overlayCtx.restore();
-        }
-
-        // 2. 中央ガイド枠（ON時のみ）
-        if (useGuideBox) {
-            const g = getGuideRect(w, h);
-            overlayCtx.save();
-            overlayCtx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-            overlayCtx.fillRect(0, 0, w, g.y1);
-            overlayCtx.fillRect(0, g.y2, w, h - g.y2);
-            overlayCtx.fillRect(0, g.y1, g.x1, g.y2 - g.y1);
-            overlayCtx.fillRect(g.x2, g.y1, w - g.x2, g.y2 - g.y1);
-
-            overlayCtx.strokeStyle = '#ffeb3b';
-            overlayCtx.lineWidth = Math.max(3, w * 0.004);
-            overlayCtx.setLineDash([12, 8]);
-            overlayCtx.strokeRect(g.x1, g.y1, g.x2 - g.x1, g.y2 - g.y1);
-            overlayCtx.restore();
-        }
-
-        // 3. 検出丸太マーカー描画
-        drawLogMarkers(overlayCtx, dets, w);
-    }
-
-    function drawLogMarkers(targetCtx, ellipses, refWidth) {
-        const lineW = Math.max(1.8, refWidth * 0.0025);
-        const dotR = Math.max(2.5, refWidth * 0.0045);
-
-        targetCtx.save();
-        for (let i = 0; i < ellipses.length; i++) {
-            const e = ellipses[i];
-            // 半透明の赤塗り楕円＋明るい緑の輪郭・中心点で視認性を両立
-            targetCtx.beginPath();
-            targetCtx.ellipse(e.cx, e.cy, e.rx, e.ry, 0, 0, 2 * Math.PI);
-            targetCtx.fillStyle = 'rgba(255, 61, 0, 0.38)';
-            targetCtx.fill();
-            targetCtx.lineWidth = lineW;
-            targetCtx.strokeStyle = '#76ff03';
-            targetCtx.stroke();
-
-            targetCtx.beginPath();
-            targetCtx.arc(e.cx, e.cy, dotR, 0, 2 * Math.PI);
-            targetCtx.fillStyle = '#76ff03';
-            targetCtx.fill();
-        }
-        targetCtx.restore();
-    }
-
     function togglePauseLive() {
+        if (activeMode !== 'live') return;
         const btn = document.getElementById('btnPauseLive');
         if (!isLivePaused) {
             isLivePaused = true;
@@ -922,336 +896,327 @@
             videoEl.pause();
             btn.innerText = '▶ ライブ再開';
             btn.className = 'btn btn-blue';
-            statusText.innerText = '⏸ ライブ一時停止中（そのまま撮影確定もできます）';
+            statusText.innerText = '⏸ ライブ一時停止中（このまま撮影して加算もできます）';
             statusText.style.color = '#e65100';
         } else {
             isLivePaused = false;
             videoEl.play();
             btn.innerText = '⏸ 一時停止';
             btn.className = 'btn btn-gray';
-            statusText.innerText = '✅ ライブ計測中：丸太へかざしてください';
+            statusText.innerText = '✅ ライブ計測中：枠内に合わせて撮影してください';
             statusText.style.color = '#2e7d32';
             startLiveLoop();
         }
     }
 
-    function toggleGuideBox() {
-        useGuideBox = !useGuideBox;
-        const btn = document.getElementById('btnGuideBox');
-        btn.innerText = useGuideBox ? '🟨 中央枠のみ: ON' : '⬜ 中央枠のみ: OFF';
-        btn.classList.toggle('active-toggle', useGuideBox);
-        if (isCameraActive && !inReviewMode) {
-            drawLiveOverlay(lastLiveDetections);
-        } else if (inReviewMode && reviewSourceCanvas) {
-            rerunReviewInference();
-        }
-    }
-
-    function toggleOverlapGuide() {
-        useOverlapGuide = !useOverlapGuide;
-        const btn = document.getElementById('btnOverlapGuide');
-        btn.innerText = useOverlapGuide ? '👻 つなぎ目透かし: ON' : '👻 つなぎ目透かし: OFF';
-        btn.classList.toggle('active-toggle', useOverlapGuide);
-        if (isCameraActive && !inReviewMode) {
-            drawLiveOverlay(lastLiveDetections);
-        }
-    }
-
-    function onConfidenceChanged() {
-        if (inReviewMode && reviewSourceCanvas) {
-            rerunReviewInference();
+    async function waitForInferenceIdle() {
+        while (isInferring) {
+            await new Promise(r => setTimeout(r, 40));
         }
     }
 
     // ============================================================
-    // 撮影確定 ＆ 写真テスト読込 → 確認・消しゴムモードへ
+    // 【モード1】ライブワンタップ撮影＆即加算
     // ============================================================
-    async function captureCurrentFrame() {
-        if (!isCameraActive || !videoEl.videoWidth) return;
+    function triggerShutterFlash() {
+        shutterFlash.classList.add('flash-on');
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                shutterFlash.classList.remove('flash-on');
+            });
+        });
+    }
+
+    async function captureAndAddShot() {
+        if (!isCameraActive || activeMode !== 'live' || !videoEl.videoWidth || isBusyAction) return;
+
+        isBusyAction = true;
         stopLiveLoop();
+        const btnCap = document.getElementById('btnCapture');
+        const oldText = btnCap.innerText;
+        btnCap.disabled = true;
+        btnCap.innerText = '⏳ カウントして加算中...';
+        triggerShutterFlash();
 
-        const maxW = 1200;
-        let w = videoEl.videoWidth;
-        let h = videoEl.videoHeight;
-        if (w > maxW) {
-            h = Math.round(h * (maxW / w));
-            w = maxW;
-        }
-
-        const cap = document.createElement('canvas');
-        cap.width = w;
-        cap.height = h;
-        cap.getContext('2d').drawImage(videoEl, 0, 0, w, h);
-
-        await enterReviewMode(cap);
-    }
-
-    // 机上テスト用：保存済み写真からの読み込み
-    document.getElementById('testImageInput').addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onload = async () => {
-                stopLiveLoop();
-                const maxW = 1200;
-                let w = img.width;
-                let h = img.height;
-                if (w > maxW) {
-                    h = Math.round(h * (maxW / w));
-                    w = maxW;
-                }
-                const cap = document.createElement('canvas');
-                cap.width = w;
-                cap.height = h;
-                cap.getContext('2d').drawImage(img, 0, 0, w, h);
-                await enterReviewMode(cap);
-            };
-            img.src = ev.target.result;
-        };
-        reader.readAsDataURL(file);
-        e.target.value = '';
-    });
-
-    async function enterReviewMode(srcCanvas) {
-        inReviewMode = true;
-        reviewSourceCanvas = srcCanvas;
-        reviewUndoStack = [];
-        updateReviewUndoBtn();
-
-        stagePlaceholder.style.display = 'none';
-        videoEl.style.display = 'none';
-        overlayCanvas.style.display = 'none';
-        liveHud.style.display = 'none';
-        reviewCanvas.style.display = 'block';
-
-        reviewCanvas.width = srcCanvas.width;
-        reviewCanvas.height = srcCanvas.height;
-        reviewCtx.drawImage(srcCanvas, 0, 0);
-
-        document.getElementById('livePanel').style.display = 'none';
-        document.getElementById('reviewPanel').style.display = 'block';
-
-        await rerunReviewInference();
-    }
-
-    async function rerunReviewInference() {
-        if (!reviewSourceCanvas) return;
-        statusText.innerText = '⏳ 撮影フレームを精密カウント中...';
-        statusText.style.color = '#1565c0';
         try {
-            const { dets, elapsedSec } = await runInferenceOnCanvas(reviewSourceCanvas);
-            reviewEllipses = dets;
-            reviewUndoStack = [];
-            updateReviewUndoBtn();
-            renderReviewCanvas();
-            statusText.innerText = `✅ ${reviewEllipses.length}本を検出（${elapsedSec}秒）。誤検知やかぶり丸太があればタップで消してから加算してください`;
+            await waitForInferenceIdle();
+
+            const maxW = 1200;
+            let w = videoEl.videoWidth;
+            let h = videoEl.videoHeight;
+            if (w > maxW) {
+                h = Math.round(h * (maxW / w));
+                w = maxW;
+            }
+
+            const cap = document.createElement('canvas');
+            cap.width = w;
+            cap.height = h;
+            const capCtx = cap.getContext('2d');
+            capCtx.drawImage(videoEl, 0, 0, w, h);
+
+            isInferring = true;
+            const { dets, elapsedSec } = await runInferenceOnCanvas(cap, true);
+            isInferring = false;
+
+            drawGuideFrame(capCtx, w, h, false);
+            drawLogMarkers(capCtx, dets, w, h);
+
+            const shot = {
+                id: Date.now(),
+                kind: 'ライブ',
+                count: dets.length,
+                timestamp: new Date().toLocaleString('ja-JP'),
+                lat: currentGps.lat,
+                lon: currentGps.lon,
+                annotatedDataUrl: cap.toDataURL('image/jpeg', 0.88)
+            };
+            capturedShots.push(shot);
+            updateSummaryAndGrid();
+
+            const grandTotal = getGrandTotal();
+            statusText.innerText = `✅ エリア#${capturedShots.length}（${shot.count}本 / ${elapsedSec}秒）を加算！現在合計 ${grandTotal}本`;
             statusText.style.color = '#2e7d32';
         } catch (err) {
-            alert('解析エラー: ' + err.message);
+            isInferring = false;
+            console.error(err);
+            alert('撮影エラー: ' + err.message);
             statusText.innerText = 'エラー: ' + err.message;
             statusText.style.color = '#c62828';
-        }
-    }
+        } finally {
+            isBusyAction = false;
+            btnCap.disabled = false;
+            btnCap.innerText = oldText;
 
-    function renderReviewCanvas() {
-        if (!reviewSourceCanvas) return;
-        reviewCtx.clearRect(0, 0, reviewCanvas.width, reviewCanvas.height);
-        reviewCtx.drawImage(reviewSourceCanvas, 0, 0);
-        if (useGuideBox) {
-            const g = getGuideRect(reviewCanvas.width, reviewCanvas.height);
-            reviewCtx.save();
-            reviewCtx.strokeStyle = '#ffeb3b';
-            reviewCtx.lineWidth = Math.max(3, reviewCanvas.width * 0.004);
-            reviewCtx.setLineDash([12, 8]);
-            reviewCtx.strokeRect(g.x1, g.y1, g.x2 - g.x1, g.y2 - g.y1);
-            reviewCtx.restore();
-        }
-        drawLogMarkers(reviewCtx, reviewEllipses, reviewCanvas.width);
-        document.getElementById('reviewCountNum').innerText = reviewEllipses.length.toLocaleString();
-    }
-
-    // ============================================================
-    // 確認画面のタップ・なぞり消しゴム ＆ 戻す
-    // ============================================================
-    function getReviewCoords(e) {
-        const rect = reviewCanvas.getBoundingClientRect();
-        const scaleX = reviewCanvas.width / rect.width;
-        const scaleY = reviewCanvas.height / rect.height;
-        const pt = (e.touches && e.touches.length > 0) ? e.touches[0] : e;
-        return {
-            x: Math.max(0, Math.min(reviewCanvas.width, (pt.clientX - rect.left) * scaleX)),
-            y: Math.max(0, Math.min(reviewCanvas.height, (pt.clientY - rect.top) * scaleY))
-        };
-    }
-
-    function eraseReviewAt(x, y, isInitialTap) {
-        if (reviewEllipses.length === 0) return false;
-        const pad = 5;
-        const hitIndices = [];
-        for (let i = 0; i < reviewEllipses.length; i++) {
-            const e = reviewEllipses[i];
-            const rx = e.rx + pad;
-            const ry = e.ry + pad;
-            const norm = ((x - e.cx) ** 2) / (rx * rx) + ((y - e.cy) ** 2) / (ry * ry);
-            if (norm <= 1.0) hitIndices.push(i);
-        }
-
-        if (hitIndices.length === 0 && isInitialTap) {
-            let bestIdx = -1;
-            let bestDist = Infinity;
-            for (let i = 0; i < reviewEllipses.length; i++) {
-                const e = reviewEllipses[i];
-                const d = Math.hypot(x - e.cx, y - e.cy) - Math.max(e.rx, e.ry);
-                if (d < 16 && d < bestDist) {
-                    bestDist = d;
-                    bestIdx = i;
-                }
-            }
-            if (bestIdx !== -1) hitIndices.push(bestIdx);
-        }
-
-        if (hitIndices.length === 0) return false;
-        for (let i = hitIndices.length - 1; i >= 0; i--) {
-            const [removed] = reviewEllipses.splice(hitIndices[i], 1);
-            currentEraseBatch.push(removed);
-        }
-        renderReviewCanvas();
-        return true;
-    }
-
-    function onReviewPointerDown(e) {
-        if (!inReviewMode) return;
-        if (e.cancelable) e.preventDefault();
-        isErasing = true;
-        currentEraseBatch = [];
-        const { x, y } = getReviewCoords(e);
-        eraseReviewAt(x, y, true);
-    }
-
-    function onReviewPointerMove(e) {
-        if (!inReviewMode || !isErasing) return;
-        if (e.cancelable) e.preventDefault();
-        const { x, y } = getReviewCoords(e);
-        eraseReviewAt(x, y, false);
-    }
-
-    function onReviewPointerUp() {
-        if (!isErasing) return;
-        isErasing = false;
-        if (currentEraseBatch.length > 0) {
-            reviewUndoStack.push(currentEraseBatch);
-            const n = currentEraseBatch.length;
-            currentEraseBatch = [];
-            updateReviewUndoBtn();
-            statusText.innerText = `⚪ ${n}本を消去しました（このエリア残り ${reviewEllipses.length}本）`;
-            statusText.style.color = '#c62828';
-        }
-    }
-
-    reviewCanvas.addEventListener('mousedown', onReviewPointerDown);
-    reviewCanvas.addEventListener('mousemove', onReviewPointerMove);
-    window.addEventListener('mouseup', onReviewPointerUp);
-    reviewCanvas.addEventListener('touchstart', onReviewPointerDown, { passive: false });
-    reviewCanvas.addEventListener('touchmove', onReviewPointerMove, { passive: false });
-    window.addEventListener('touchend', onReviewPointerUp);
-
-    function undoReviewErase() {
-        if (reviewUndoStack.length === 0) return;
-        const batch = reviewUndoStack.pop();
-        reviewEllipses.push(...batch);
-        renderReviewCanvas();
-        updateReviewUndoBtn();
-        statusText.innerText = `↩️ ${batch.length}本を元に戻しました（このエリア ${reviewEllipses.length}本）`;
-        statusText.style.color = '#1565c0';
-    }
-
-    function updateReviewUndoBtn() {
-        document.getElementById('btnUndoErase').disabled = reviewUndoStack.length === 0;
-    }
-
-    // ============================================================
-    // 確定・合計加算 ＆ 透かしガイド更新 ＆ 次エリアへ
-    // ============================================================
-    function buildOverlapStrip(srcCanvas) {
-        const stripW = Math.max(20, Math.round(srcCanvas.width * OVERLAP_RATIO));
-        const strip = document.createElement('canvas');
-        strip.width = stripW;
-        strip.height = srcCanvas.height;
-        const sCtx = strip.getContext('2d');
-        sCtx.drawImage(
-            srcCanvas,
-            srcCanvas.width - stripW, 0, stripW, srcCanvas.height,
-            0, 0, stripW, srcCanvas.height
-        );
-        return strip;
-    }
-
-    function commitShotAndContinue() {
-        if (!reviewSourceCanvas) return;
-
-        // 証拠写真ベース（元画像＋マーカー済みのJPEGを軽量保存）
-        const annotatedCanvas = document.createElement('canvas');
-        annotatedCanvas.width = reviewSourceCanvas.width;
-        annotatedCanvas.height = reviewSourceCanvas.height;
-        const aCtx = annotatedCanvas.getContext('2d');
-        aCtx.drawImage(reviewSourceCanvas, 0, 0);
-        drawLogMarkers(aCtx, reviewEllipses, annotatedCanvas.width);
-
-        // 透かしガイド用に「右端18%（マーカー付き）」を保持
-        overlapStripCanvas = buildOverlapStrip(annotatedCanvas);
-
-        const shot = {
-            id: Date.now(),
-            count: reviewEllipses.length,
-            timestamp: new Date().toLocaleString('ja-JP'),
-            lat: currentGps.lat,
-            lon: currentGps.lon,
-            annotatedDataUrl: annotatedCanvas.toDataURL('image/jpeg', 0.88),
-            width: annotatedCanvas.width,
-            height: annotatedCanvas.height
-        };
-        capturedShots.push(shot);
-        updateSummaryAndGrid();
-
-        const grandTotal = getGrandTotal();
-        returnToLiveMode(`✅ エリア#${capturedShots.length}（${shot.count}本）を加算！現在合計 ${grandTotal}本。左端の透かしに合わせて次を撮影できます`);
-    }
-
-    function discardReview() {
-        returnToLiveMode('🔄 撮り直し：カメラをかざして再撮影してください');
-    }
-
-    function returnToLiveMode(message) {
-        inReviewMode = false;
-        reviewSourceCanvas = null;
-        reviewEllipses = [];
-        reviewUndoStack = [];
-
-        reviewCanvas.style.display = 'none';
-        document.getElementById('reviewPanel').style.display = 'none';
-        document.getElementById('livePanel').style.display = 'block';
-
-        if (isCameraActive) {
-            videoEl.style.display = 'block';
-            overlayCanvas.style.display = 'block';
-            liveHud.style.display = 'block';
             if (isLivePaused) {
                 isLivePaused = false;
                 videoEl.play();
-                const btn = document.getElementById('btnPauseLive');
-                btn.innerText = '⏸ 一時停止';
-                btn.className = 'btn btn-gray';
+                const btnPause = document.getElementById('btnPauseLive');
+                btnPause.innerText = '⏸ 一時停止';
+                btnPause.className = 'btn btn-gray';
             }
-            drawLiveOverlay(lastLiveDetections);
             startLiveLoop();
-        } else {
-            stagePlaceholder.style.display = 'block';
+        }
+    }
+
+    // ============================================================
+    // 【モード2】パノラマ写真読込（自動タイル分割・重複除去カウント）
+    // ============================================================
+    document.getElementById('panoFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file || isBusyAction) return;
+
+        isBusyAction = true;
+        stopLiveLoop();
+        if (isCameraActive) {
+            videoEl.pause();
         }
 
-        statusText.innerText = message;
-        statusText.style.color = '#2e7d32';
+        const panoLabel = document.getElementById('btnLoadPanoLabel');
+        const btnStart = document.getElementById('btnStartCamera');
+        const btnCap = document.getElementById('btnCapture');
+        const btnPause = document.getElementById('btnPauseLive');
+
+        panoLabel.style.opacity = '0.6';
+        panoLabel.style.pointerEvents = 'none';
+        btnStart.disabled = true;
+        btnCap.disabled = true;
+
+        try {
+            await waitForInferenceIdle();
+            await ensureOnnxSession();
+
+            statusText.innerText = '🌄 パノラマ画像を読み込んでいます...';
+            statusText.style.color = '#1565c0';
+
+            const img = await loadImageFromFile(file);
+            const tStart = performance.now();
+
+            // iOS Safariのキャンバス上限を超えない安全サイズへリサイズ
+            const { workCanvas, isPanoramic } = createSafeWorkCanvas(img);
+            const w = workCanvas.width;
+            const h = workCanvas.height;
+
+            // 横長（アスペクト比 > 1.6）なら自動分割、通常写真なら1枚一括で推論
+            const tiles = buildHorizontalTiles(w, h, isPanoramic);
+            const allAccepted = [];
+            const tileCanvas = document.createElement('canvas');
+            const tileCtx = tileCanvas.getContext('2d');
+
+            for (let i = 0; i < tiles.length; i++) {
+                const t = tiles[i];
+                statusText.innerText = tiles.length > 1
+                    ? `⏳ パノラマ自動分割カウント中 (${i + 1} / ${tiles.length} エリア)...`
+                    : `⏳ 写真をカウント中...`;
+
+                // UI描画更新のため1フレーム待機
+                await new Promise(r => setTimeout(r, 15));
+
+                tileCanvas.width = t.tw;
+                tileCanvas.height = h;
+                tileCtx.clearRect(0, 0, t.tw, h);
+                tileCtx.drawImage(workCanvas, t.x0, 0, t.tw, h, 0, 0, t.tw, h);
+
+                isInferring = true;
+                const { dets } = await runInferenceOnCanvas(tileCanvas, false);
+                isInferring = false;
+
+                // 元画像座標へ戻し、各タイルの担当区間 [keepMinX, keepMaxX) のみ採用（境界ダブり防止）
+                for (let j = 0; j < dets.length; j++) {
+                    const d = dets[j];
+                    const gx1 = d.x1 + t.x0;
+                    const gx2 = d.x2 + t.x0;
+                    const gcx = d.cx + t.x0;
+
+                    if (gcx >= t.keepMinX && gcx < t.keepMaxX) {
+                        allAccepted.push({
+                            x1: gx1, y1: d.y1, x2: gx2, y2: d.y2,
+                            score: d.score,
+                            cx: gcx, cy: d.cy, rx: d.rx, ry: d.ry
+                        });
+                    }
+                }
+            }
+
+            // 念のためつなぎ目付近の重複を全体NMSで最終除去
+            const finalDets = applyNms(allAccepted, PANO_MERGE_IOU, MAX_OBJECTS_TOTAL);
+            const totalSec = ((performance.now() - tStart) / 1000).toFixed(2);
+
+            // マーカーを全体画像へ描画
+            const wCtx = workCanvas.getContext('2d');
+            drawLogMarkers(wCtx, finalDets, w, h);
+            const annotatedDataUrl = workCanvas.toDataURL('image/jpeg', 0.88);
+
+            const shot = {
+                id: Date.now(),
+                kind: tiles.length > 1 ? `パノラマ(${tiles.length}分割)` : '写真',
+                count: finalDets.length,
+                timestamp: new Date().toLocaleString('ja-JP'),
+                lat: currentGps.lat,
+                lon: currentGps.lon,
+                annotatedDataUrl
+            };
+            capturedShots.push(shot);
+            updateSummaryAndGrid();
+
+            // ステージをパノラマ結果表示へ切替
+            activeMode = 'pano';
+            stagePlaceholder.style.display = 'none';
+            videoEl.style.display = 'none';
+            overlayCanvas.style.display = 'none';
+            liveHud.style.display = 'none';
+            panoPreviewImg.src = annotatedDataUrl;
+            panoPreviewWrap.style.display = 'block';
+
+            // ライブカメラ復帰ボタンを表示
+            btnStart.style.display = 'block';
+            btnStart.innerText = isCameraActive ? '📷 ライブカメラへ戻る' : '📷 ライブカメラ起動';
+            btnCap.style.display = 'none';
+            btnPause.style.display = 'none';
+
+            const grandTotal = getGrandTotal();
+            statusText.innerText = `✅ ${shot.kind}で ${shot.count}本をカウント（${totalSec}秒）！現在合計 ${grandTotal}本`;
+            statusText.style.color = '#2e7d32';
+        } catch (err) {
+            isInferring = false;
+            console.error(err);
+            alert('パノラマ解析エラー: ' + err.message);
+            statusText.innerText = 'エラー: ' + err.message;
+            statusText.style.color = '#c62828';
+        } finally {
+            isBusyAction = false;
+            panoLabel.style.opacity = '';
+            panoLabel.style.pointerEvents = '';
+            btnStart.disabled = false;
+            btnCap.disabled = false;
+        }
+    });
+
+    function loadImageFromFile(file) {
+        return new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                resolve(img);
+            };
+            img.onerror = (err) => {
+                URL.revokeObjectURL(url);
+                reject(new Error('画像の読み込みに失敗しました。'));
+            };
+            img.src = url;
+        });
+    }
+
+    function createSafeWorkCanvas(img) {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        const aspect = w / h;
+        const isPanoramic = aspect > 1.6;
+
+        if (isPanoramic) {
+            // パノラマ用：横最大3600px、高さ最大1200px、総画素420万px以下で高精細と安全性を両立
+            const maxLong = 3600;
+            const maxShort = 1200;
+            const maxPixels = 4200000;
+            let scale = Math.min(1, maxLong / w, maxShort / h);
+            if ((w * scale) * (h * scale) > maxPixels) {
+                scale *= Math.sqrt(maxPixels / ((w * scale) * (h * scale)));
+            }
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+        } else {
+            // 通常写真：長辺最大1200px
+            const maxSide = 1200;
+            const scale = Math.min(1, maxSide / Math.max(w, h));
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+        }
+
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const cCtx = c.getContext('2d');
+        cCtx.imageSmoothingEnabled = true;
+        cCtx.imageSmoothingQuality = 'high';
+        cCtx.drawImage(img, 0, 0, w, h);
+        return { workCanvas: c, isPanoramic };
+    }
+
+    function buildHorizontalTiles(w, h, isPanoramic) {
+        if (!isPanoramic) {
+            return [{ x0: 0, tw: w, keepMinX: 0, keepMaxX: w + 1 }];
+        }
+
+        // 高さの1.25倍の幅を1タイルとし、25%オーバーラップしながらスライド
+        const tileW = Math.min(w, Math.max(320, Math.round(h * 1.25)));
+        if (tileW >= w) {
+            return [{ x0: 0, tw: w, keepMinX: 0, keepMaxX: w + 1 }];
+        }
+
+        const overlap = Math.round(tileW * 0.25);
+        const stride = Math.max(100, tileW - overlap);
+        const xs = [];
+        let x = 0;
+        while (x + tileW < w) {
+            xs.push(x);
+            x += stride;
+        }
+        const lastX = Math.max(0, w - tileW);
+        if (xs.length === 0 || xs[xs.length - 1] !== lastX) {
+            xs.push(lastX);
+        }
+
+        return xs.map((x0, idx) => {
+            const keepMinX = idx === 0
+                ? 0
+                : Math.round((x0 + (xs[idx - 1] + tileW)) / 2);
+            const keepMaxX = idx === xs.length - 1
+                ? w + 1
+                : Math.round((xs[idx + 1] + (x0 + tileW)) / 2);
+            return { x0, tw: tileW, keepMinX, keepMaxX };
+        });
     }
 
     // ============================================================
@@ -1273,7 +1238,6 @@
         if (capturedShots.length === 0) {
             section.style.display = 'none';
             grid.innerHTML = '';
-            overlapStripCanvas = null;
             return;
         }
 
@@ -1285,7 +1249,7 @@
                 <button type="button" class="shot-del" onclick="deleteShot(${idx})" aria-label="削除">×</button>
                 <img src="${s.annotatedDataUrl}" alt="エリア${idx + 1}" onclick="openShotPreview(${idx})">
                 <div class="shot-meta">
-                    <span>エリア #${idx + 1}</span>
+                    <span>#${idx + 1} ${s.kind}</span>
                     <span class="shot-count">${s.count} 本</span>
                 </div>
             </div>
@@ -1293,24 +1257,21 @@
     }
 
     function deleteShot(index) {
-        if (!confirm(`エリア #${index + 1}（${capturedShots[index].count}本）を削除しますか？`)) return;
+        if (!confirm(`#${index + 1}（${capturedShots[index].count}本）を削除しますか？`)) return;
         capturedShots.splice(index, 1);
         updateSummaryAndGrid();
-        if (isCameraActive && !inReviewMode) drawLiveOverlay(lastLiveDetections);
     }
 
     function clearAllShots() {
-        if (!confirm('撮影済みの全エリアと合計本数をリセットしますか？')) return;
+        if (!confirm('確定済みの全エリアと合計本数をリセットしますか？')) return;
         capturedShots = [];
-        overlapStripCanvas = null;
         updateSummaryAndGrid();
-        if (isCameraActive && !inReviewMode) drawLiveOverlay(lastLiveDetections);
         statusText.innerText = '🗑️ カウント履歴をリセットしました';
         statusText.style.color = '#455a64';
     }
 
     // ============================================================
-    // 証拠写真の最終焼き込み（連番・エリア本数・合計・日時・GPS）＆ 共有
+    // 証拠写真の最終焼き込み（パノラマ高さ対応）＆ 共有
     // ============================================================
     function loadImg(src) {
         return new Promise((resolve, reject) => {
@@ -1332,13 +1293,14 @@
         const lat = shot.lat || currentGps.lat;
         const lon = shot.lon || currentGps.lon;
 
-        const line1 = `丸太本数 #${index + 1}/${totalShots} | このエリア: ${shot.count}本 (合計: ${grandTotal}本)`;
-        const line2 = `撮影日時: ${shot.timestamp}`;
+        const line1 = `丸太本数 #${index + 1}/${totalShots} [${shot.kind}] | ${shot.count}本 (合計: ${grandTotal}本)`;
+        const line2 = `日時: ${shot.timestamp}`;
         const line3 = (lat && lon) ? `位置情報: Lat ${lat}, Lon ${lon}` : `位置情報: 未取得`;
 
-        const fontSize = Math.max(16, Math.round(c.width * 0.022));
-        const lineH = Math.round(fontSize * 1.45);
-        const pad = Math.round(fontSize * 0.8);
+        // 横長パノラマでも文字が大きくなりすぎないよう幅・高さの両方で上限設定
+        const fontSize = Math.max(14, Math.min(30, Math.round(Math.min(c.width * 0.022, c.height * 0.048))));
+        const lineH = Math.round(fontSize * 1.42);
+        const pad = Math.round(fontSize * 0.75);
         cCtx.font = `bold ${fontSize}px sans-serif`;
 
         const maxW = Math.max(
@@ -1349,7 +1311,7 @@
         const boxW = Math.min(c.width - 20, maxW + pad * 2);
         const boxH = lineH * 3 + pad * 1.4;
         const boxX = 10;
-        const boxY = c.height - boxH - 10;
+        const boxY = Math.max(10, c.height - boxH - 10);
 
         cCtx.fillStyle = 'rgba(0, 0, 0, 0.72)';
         cCtx.fillRect(boxX, boxY, boxW, boxH);
@@ -1364,11 +1326,17 @@
         return c;
     }
 
+    function openLatestShotPreview() {
+        if (capturedShots.length > 0) {
+            openShotPreview(capturedShots.length - 1);
+        }
+    }
+
     async function openShotPreview(index) {
         const shot = capturedShots[index];
         if (!shot) return;
         const c = await renderStampedEvidenceCanvas(shot, index, capturedShots.length, getGrandTotal());
-        document.getElementById('previewModalTitle').innerText = `エリア #${index + 1}/${capturedShots.length}（${shot.count}本）`;
+        document.getElementById('previewModalTitle').innerText = `#${index + 1}/${capturedShots.length} [${shot.kind}]（${shot.count}本）`;
         document.getElementById('previewModalImg').src = c.toDataURL('image/jpeg', 0.9);
         document.getElementById('previewModal').style.display = 'block';
     }
@@ -1382,14 +1350,14 @@
         const latest = capturedShots[capturedShots.length - 1];
         const lat = (latest && latest.lat) || currentGps.lat;
         const lon = (latest && latest.lon) || currentGps.lon;
-        const breakdown = capturedShots.map((s, i) => `・エリア#${i + 1}: ${s.count}本`).join('\n');
+        const breakdown = capturedShots.map((s, i) => `・#${i + 1} [${s.kind}]: ${s.count}本`).join('\n');
         const mapLine = (lat && lon)
             ? `📍 場所: https://maps.google.com/?q=${lat},${lon}`
             : `📍 場所: GPS未取得`;
 
         return [
             `【丸太本数カウント報告】`,
-            `合計: ${total} 本（${capturedShots.length}エリア）`,
+            `合計: ${total} 本（${capturedShots.length}枚）`,
             breakdown,
             `日時: ${latest ? latest.timestamp : new Date().toLocaleString('ja-JP')}`,
             mapLine
@@ -1418,7 +1386,7 @@
 
             for (let i = 0; i < capturedShots.length; i++) {
                 const c = await renderStampedEvidenceCanvas(capturedShots[i], i, capturedShots.length, total);
-                const fname = `丸太本数_${stamp}_エリア${i + 1}_${capturedShots[i].count}本.jpg`;
+                const fname = `丸太本数_${stamp}_No${i + 1}_${capturedShots[i].count}本.jpg`;
                 files.push(await canvasToJpegFile(c, fname));
             }
 
@@ -1435,7 +1403,6 @@
                 return;
             }
 
-            // Web Share API非対応（PCブラウザ等）は順次ダウンロード
             for (const file of files) {
                 const url = URL.createObjectURL(file);
                 const a = document.createElement('a');
