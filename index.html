@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="丸太本数">
 
-    <!-- ONNX Runtime Web (YOLOX-S用 WASM版 / MITライセンス) -->
+    <!-- ONNX Runtime Web (WASM版 / MITライセンス) -->
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.wasm.min.js"></script>
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-WXBP6CPKLP"></script>
@@ -23,7 +23,7 @@
     <link rel="apple-touch-icon" href="./icon_log-count.jpg">
 
     <style>
-        * { box-sizing: border-box; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif;
             margin: 0;
@@ -82,15 +82,15 @@
             line-height: 1.4;
         }
 
-        /* カメラ・パノラマ表示ステージ */
+        /* カメラ・編集ステージ */
         .stage-wrap {
             position: relative;
             width: 100%;
-            background: #111;
+            background: #0f172a;
             border-radius: 10px;
             overflow: hidden;
             margin-bottom: 10px;
-            min-height: 210px;
+            min-height: 220px;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -107,28 +107,22 @@
             height: 100%;
             pointer-events: none;
         }
-        #panoPreviewWrap {
+        #editCanvasWrap {
             display: none;
+            position: relative;
             width: 100%;
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            background: #111;
-            text-align: center;
+            height: 290px;
+            background: #020617;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
         }
-        #panoPreviewCanvas {
+        #editCanvas {
             display: block;
-            height: 240px;
-            width: auto;
-            min-width: 100%;
-            object-fit: contain;
-            cursor: pointer;
-        }
-        .pano-hint {
-            font-size: 0.74rem;
-            color: #cfd8dc;
-            background: rgba(0, 0, 0, 0.75);
-            padding: 4px 8px;
-            text-align: center;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            cursor: crosshair;
         }
         .stage-placeholder {
             color: #cfd8dc;
@@ -153,97 +147,105 @@
             transition: none;
         }
 
-        /* ライブ本数HUD（カメラ左上） */
-        .live-hud {
+        /* HUD（ライブ / 編集共通） */
+        .live-hud, .edit-hud {
             position: absolute;
             top: 8px;
             left: 8px;
-            background: rgba(0, 0, 0, 0.72);
+            background: rgba(0, 0, 0, 0.75);
             color: #fff;
-            padding: 5px 11px;
+            padding: 5px 10px;
             border-radius: 8px;
             font-weight: bold;
-            font-size: 0.95rem;
+            font-size: 0.9rem;
             display: none;
             z-index: 5;
             border: 1px solid rgba(255, 255, 255, 0.25);
+            pointer-events: none;
         }
-        .live-hud .hud-num { color: #76ff03; font-size: 1.35rem; margin: 0 2px; }
-        .live-hud .hud-sec { font-size: 0.72rem; color: #cfd8dc; font-weight: normal; margin-left: 4px; }
+        .live-hud .hud-num, .edit-hud .hud-num { color: #76ff03; font-size: 1.25rem; margin: 0 2px; }
+        .live-hud .hud-sec, .edit-hud .hud-sub { font-size: 0.72rem; color: #cfd8dc; font-weight: normal; margin-left: 4px; }
+        .edit-hud { display: block; }
 
-        /* 深度AIスライダーパネル（パノラマ限定） */
-        .depth-panel {
+        /* 消しゴム・拡大移動パネル */
+        .edit-panel {
             display: none;
-            background: #ede7f6;
-            border: 2px solid #7e57c2;
+            background: #fff8e1;
+            border: 2px solid #ffb300;
             border-radius: 10px;
-            padding: 10px 12px;
+            padding: 10px;
             margin-bottom: 10px;
         }
-        .depth-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 8px;
-            gap: 6px;
-        }
-        .depth-title {
-            font-size: 0.86rem;
-            font-weight: 800;
-            color: #4527a0;
-        }
-        .depth-badge {
-            font-size: 0.7rem;
-            font-weight: bold;
-            padding: 2px 7px;
-            border-radius: 99px;
-            background: #fff;
-            color: #5e35b1;
-            border: 1px solid #b39ddb;
-            white-space: nowrap;
-        }
-        .depth-stats {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
+        .edit-panel-title {
             font-size: 0.84rem;
             font-weight: bold;
-            color: #311b92;
-            margin-bottom: 6px;
+            color: #bf360c;
+            text-align: center;
+            margin-bottom: 8px;
+            line-height: 1.35;
         }
-        .depth-cut-num { color: #d32f2f; }
-        .slider-row {
+        .zoom-row {
             display: flex;
-            align-items: center;
             gap: 6px;
             margin-bottom: 8px;
         }
-        .slider-step-btn {
-            width: 34px;
-            height: 34px;
+        .zoom-btn {
+            flex: 1;
+            background: #1d4ed8;
+            color: #fff;
+            border: 1px solid #3b82f6;
             border-radius: 8px;
-            border: 1.5px solid #7e57c2;
-            background: #fff;
-            color: #4527a0;
-            font-size: 1.05rem;
-            font-weight: 800;
+            padding: 9px 8px;
+            font-size: 0.9rem;
+            font-weight: bold;
             cursor: pointer;
-            flex-shrink: 0;
             touch-action: manipulation;
         }
-        .slider-step-btn:active { background: #d1c4e9; }
-        #depthSlider {
-            flex: 1;
-            accent-color: #5e35b1;
-            height: 28px;
-            cursor: pointer;
+        .zoom-btn.active {
+            background: #ea580c;
+            border-color: #fb923c;
         }
-        .depth-note {
-            font-size: 0.74rem;
-            color: #4a148c;
-            text-align: center;
-            margin-top: 4px;
-            line-height: 1.35;
+        .zoom-step {
+            width: 48px;
+            background: #1e40af;
+            color: #fff;
+            border: 1px solid #60a5fa;
+            border-radius: 8px;
+            font-size: 1.15rem;
+            font-weight: 800;
+            cursor: pointer;
+            display: none;
+            touch-action: manipulation;
+        }
+        .zoom-step.vis { display: inline-block; }
+        .zoom-step:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .pan-row {
+            display: none;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+        .pan-row.vis { display: grid; }
+        .pan-btn {
+            height: 40px;
+            background: #0f172a;
+            color: #e0f2fe;
+            border: 1.5px solid #38bdf8;
+            border-radius: 8px;
+            font-size: 1.15rem;
+            font-weight: 800;
+            cursor: pointer;
+            touch-action: manipulation;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+        .pan-btn:active {
+            background: #0369a1;
+            transform: scale(0.96);
         }
 
         /* ボタン類 */
@@ -261,11 +263,10 @@
             margin-bottom: 8px;
             touch-action: manipulation;
         }
-        .btn:disabled { background: #bdbdbd !important; cursor: not-allowed; }
+        .btn:disabled { background: #bdbdbd !important; color: #fff !important; border-color: #bdbdbd !important; cursor: not-allowed; }
         .btn-green { background: #2e7d32; }
         .btn-blue { background: #1565c0; }
         .btn-orange { background: #e65100; }
-        .btn-purple { background: #5e35b1; }
         .btn-teal { background: #00796b; }
         .btn-gray { background: #607d8b; }
         .btn-line { background: #06c755; }
@@ -273,11 +274,6 @@
             background: #fff;
             color: #37474f;
             border: 1.5px solid #90a4ae;
-        }
-        .btn-outline.active-purple {
-            background: #5e35b1;
-            color: #fff;
-            border-color: #4527a0;
         }
         .btn-row { display: flex; gap: 8px; margin-bottom: 8px; }
         .btn-row > * { flex: 1; margin-bottom: 0; }
@@ -306,28 +302,50 @@
             margin-bottom: 12px;
         }
         .shot-card {
-            border: 1px solid #cfd8dc;
+            border: 1.5px solid #cfd8dc;
             border-radius: 8px;
             overflow: hidden;
             background: #fafafa;
             position: relative;
         }
+        .shot-card.editing {
+            border-color: #ff9800;
+            box-shadow: 0 0 0 2px rgba(255, 152, 0, 0.35);
+        }
         .shot-card img {
             width: 100%;
-            height: 110px;
+            height: 105px;
             object-fit: cover;
             display: block;
             cursor: pointer;
         }
         .shot-meta {
-            padding: 6px 8px;
-            font-size: 0.76rem;
+            padding: 5px 7px;
+            font-size: 0.74rem;
             display: flex;
             justify-content: space-between;
             align-items: center;
             background: #fff;
+            gap: 4px;
         }
-        .shot-count { font-weight: bold; color: #2e7d32; font-size: 0.88rem; }
+        .shot-count { font-weight: bold; color: #2e7d32; font-size: 0.86rem; white-space: nowrap; }
+        .shot-actions {
+            display: flex;
+            border-top: 1px solid #eceff1;
+            background: #fff;
+        }
+        .shot-edit-btn {
+            flex: 1;
+            border: none;
+            background: #fff8e1;
+            color: #e65100;
+            font-size: 0.76rem;
+            font-weight: bold;
+            padding: 6px 4px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        .shot-edit-btn:active { background: #ffe082; }
         .shot-del {
             position: absolute;
             top: 4px;
@@ -395,7 +413,7 @@
 <div class="card">
     <div class="header">
         <h2>🪵 丸太本数 v0.3</h2>
-        <span class="badge">ライブ / パノラマ＋深度</span>
+        <span class="badge">ライブ / パノラマ・消しゴム</span>
     </div>
 
     <!-- 累計カウンター -->
@@ -411,66 +429,62 @@
 
     <div id="status-text">「ライブカメラ起動」または「パノラマ写真読込」を選んでください</div>
 
-    <!-- ライブカメラ / パノラマ結果ステージ -->
+    <!-- ライブカメラ / 消しゴム編集ステージ -->
     <div class="stage-wrap" id="stageWrap">
         <div class="stage-placeholder" id="stagePlaceholder">
             <b>📷 ライブカメラ：</b>黄色の枠内で連続カウント<br>
-            <b>🌄 パノラマ読込：</b>横長写真を自動分割＋深度AIで奥カット<br>
-            どちらの結果もそのままLINE等で共有できます。
+            <b>🌄 パノラマ読込：</b>横長写真を自動分割して一括カウント<br>
+            誤検知は<b>拡大＆消しゴム</b>でサッと消してLINE等で共有できます。
         </div>
+
         <video id="videoEl" playsinline autoplay muted style="display:none;"></video>
         <canvas id="overlayCanvas" style="display:none;"></canvas>
-        <div id="panoPreviewWrap">
-            <canvas id="panoPreviewCanvas" onclick="openLatestShotPreview()"></canvas>
-            <div class="pano-hint">↔ 横スクロールで確認 / タップで拡大プレビュー</div>
+
+        <div id="editCanvasWrap">
+            <canvas id="editCanvas"></canvas>
+            <div class="edit-hud" id="editHud">
+                <span id="editHudTitle">#1</span>：
+                <span class="hud-num" id="editHudCount">0</span>本
+                <span class="hud-sub" id="editHudZoom">(1.0x)</span>
+            </div>
         </div>
+
         <div class="shutter-flash" id="shutterFlash"></div>
         <div class="live-hud" id="liveHud">
             枠内 <span class="hud-num" id="liveCountNum">0</span> 本<span class="hud-sec" id="liveSecText"></span>
         </div>
     </div>
 
-    <!-- 【パノラマ限定：深度AI 奥の椪積カットパネル】 -->
-    <div class="depth-panel" id="depthPanel">
-        <div class="depth-header">
-            <span class="depth-title">🧊 奥の椪積カット（深度AI・パノラマ限定）</span>
-            <span class="depth-badge" id="depthAiBadge">待機中</span>
+    <!-- 【消しゴム・拡大＆移動操作パネル（編集モード時のみ表示）】 -->
+    <div class="edit-panel" id="editPanel">
+        <div class="edit-panel-title" id="editPanelTitle">
+            ⚪ 消しゴムモード：誤検知の丸太を指でタップ／なぞりで消去
         </div>
 
-        <!-- 解析前：起動ボタン -->
-        <div id="depthInitBox">
-            <button type="button" class="btn btn-purple" id="btnRunDepth" onclick="runDepthOnActivePano()" style="padding:10px; font-size:0.9rem; margin-bottom:4px;">
-                🧊 深度AIで奥の椪積をカット調整する
+        <div class="zoom-row">
+            <button type="button" class="zoom-btn" id="btnEditZoom" onclick="toggleEditZoom()">🔍 拡大</button>
+            <button type="button" class="zoom-step" id="btnEditZoomOut" onclick="stepEditZoom(-0.5)">－</button>
+            <button type="button" class="zoom-step" id="btnEditZoomIn" onclick="stepEditZoom(0.5)">＋</button>
+        </div>
+
+        <div class="pan-row" id="editPanRow">
+            <button type="button" class="pan-btn" data-pan="left" aria-label="左へ移動">←</button>
+            <button type="button" class="pan-btn" data-pan="up" aria-label="上へ移動">↑</button>
+            <button type="button" class="pan-btn" data-pan="down" aria-label="下へ移動">↓</button>
+            <button type="button" class="pan-btn" data-pan="right" aria-label="右へ移動">→</button>
+        </div>
+
+        <div class="btn-row" style="margin-bottom:0;">
+            <button type="button" class="btn btn-outline" id="btnEditUndo" onclick="undoEditErase()" disabled style="padding:8px 6px; font-size:0.84rem;">
+                ↩️ 1手戻す
             </button>
-            <div class="depth-note">※背景に別の椪積が写り込んだときだけ押してください（初回のみAI読込に数秒〜十数秒かかります）</div>
-        </div>
-
-        <!-- 解析後：スライダー操作 -->
-        <div id="depthControlsBox" style="display:none;">
-            <div class="depth-stats">
-                <span>奥カット強さ: <b id="depthPctLabel">0%</b></span>
-                <span>採用: <b id="depthKeepNum">0</b>本（除外: <span class="depth-cut-num" id="depthCutNum">0</span>本）</span>
-            </div>
-
-            <div class="slider-row">
-                <button type="button" class="slider-step-btn" onclick="stepDepthSlider(-2)">－</button>
-                <input type="range" id="depthSlider" min="0" max="90" step="1" value="0" oninput="onDepthSliderInput()">
-                <button type="button" class="slider-step-btn" onclick="stepDepthSlider(2)">＋</button>
-            </div>
-
-            <div class="btn-row" style="margin-bottom:0;">
-                <button type="button" class="btn btn-outline" id="btnToggleDepthMask" onclick="toggleDepthMask()" style="padding:7px 6px; font-size:0.8rem;">
-                    🎨 奥行きマップ確認: OFF
-                </button>
-                <button type="button" class="btn btn-outline" onclick="resetDepthSlider()" style="padding:7px 6px; font-size:0.8rem;">
-                    🔄 カット解除 (0%)
-                </button>
-            </div>
-            <div class="depth-note">右へ動かすほど奥（遠い場所）の丸太から順に除外され、証拠写真にも即反映されます</div>
+            <button type="button" class="btn btn-outline" id="btnEditResetAll" onclick="resetAllEditErase()" disabled style="padding:8px 6px; font-size:0.84rem;">
+                🔄 消去を全戻し
+            </button>
         </div>
     </div>
 
-    <!-- 【操作パネル】 -->
+    <!-- 【メイン操作パネル】 -->
     <div class="panel" id="controlPanel">
         <!-- ライブ起動 / 復帰ボタン -->
         <button type="button" class="btn btn-green" id="btnStartCamera" onclick="startOrResumeLiveCamera()" style="font-size:1.02rem; padding:13px;">
@@ -501,7 +515,7 @@
     <!-- 【確定済みエリア一覧 ＆ LINE共有セクション】 -->
     <div class="shots-section" id="shotsSection">
         <div class="shots-header">
-            <h3>📸 確定済み一覧（タップで拡大）</h3>
+            <h3>📸 確定済み一覧（タップで拡大 / ✏️で修正）</h3>
             <button type="button" class="btn btn-outline" onclick="clearAllShots()" style="width:auto; padding:4px 10px; font-size:0.76rem; margin:0; color:#c62828; border-color:#ef9a9a;">
                 🗑️ 全リセット
             </button>
@@ -523,7 +537,7 @@
     </div>
 
     <div class="gps-line" id="gpsDetailLine">GPS未取得（撮影・共有時に自動で取得します）</div>
-    <div class="license-note">ONNX Runtime Web (MIT) / YOLOX-S v47 (Apache-2.0) / Depth Anything V2 Small</div>
+    <div class="license-note">ONNX Runtime Web (MIT) / YOLOX-S Custom Model v47 (Apache-2.0) / 検出感度: 多め(15%)固定</div>
 </div>
 
 <!-- 確定済み写真の拡大プレビュー -->
@@ -533,16 +547,21 @@
         <div class="modal-img-scroll">
             <img id="previewModalImg" alt="証拠写真プレビュー">
         </div>
-        <button type="button" class="btn btn-gray" onclick="closePreviewModal()" style="margin-bottom:0;">閉じる</button>
+        <div class="btn-row" style="margin-bottom:0;">
+            <button type="button" class="btn btn-orange" id="btnModalEdit" onclick="editFromPreviewModal()" style="padding:10px; font-size:0.9rem;">
+                ✏️ 消しゴムで修正
+            </button>
+            <button type="button" class="btn btn-gray" onclick="closePreviewModal()" style="padding:10px; font-size:0.9rem;">
+                閉じる
+            </button>
+        </div>
     </div>
 </div>
 
 <script>
     // ============================================================
     // YOLOX-S 設定（v47 モデル・多め検出 15% 固定・中央枠常時ON）
-    // ※Transformers.js 内部の ORT と衝突しないよう先にローカル退避
     // ============================================================
-    const yoloxOrt = window.ort;
     const ONNX_MODEL_PARTS = [
         './yolox_s_log.onnx.part1',
         './yolox_s_log.onnx.part2'
@@ -555,15 +574,16 @@
     const PANO_MERGE_IOU = 0.45;
     const MAX_OBJECTS_TILE = 2000;
     const MAX_OBJECTS_TOTAL = 5000;
+    const ERASER_SCREEN_RADIUS = 16; // 画面上での消しゴム半径(px)
 
     // DOM要素
     const videoEl = document.getElementById('videoEl');
     const overlayCanvas = document.getElementById('overlayCanvas');
     const overlayCtx = overlayCanvas.getContext('2d');
-    const panoPreviewWrap = document.getElementById('panoPreviewWrap');
-    const panoPreviewCanvas = document.getElementById('panoPreviewCanvas');
-    const panoPreviewCtx = panoPreviewCanvas.getContext('2d');
-    const depthPanel = document.getElementById('depthPanel');
+    const editCanvasWrap = document.getElementById('editCanvasWrap');
+    const editCanvas = document.getElementById('editCanvas');
+    const editCtx = editCanvas.getContext('2d');
+    const editPanel = document.getElementById('editPanel');
     const statusText = document.getElementById('status-text');
     const stagePlaceholder = document.getElementById('stagePlaceholder');
     const liveHud = document.getElementById('liveHud');
@@ -576,12 +596,8 @@
     let prepCanvas = null;
     let frameCanvas = null;
 
-    // 深度推定AI（パノラマ限定・オンデマンド読込）
-    let depthEstimator = null;
-    let depthDeviceLabel = '';
-
     // モード・カメラ状態
-    let activeMode = 'idle'; // 'idle' | 'live' | 'pano'
+    let activeMode = 'idle'; // 'idle' | 'live' | 'edit'
     let mediaStream = null;
     let isCameraActive = false;
     let isLiveRunning = false;
@@ -590,17 +606,38 @@
     let isBusyAction = false;
     let liveLoopToken = 0;
 
-    // 現在のパノラマ編集状態（スライダーでリアルタイム再描画するため保持）
-    let activePanoState = null;
-    let showDepthMask = false;
-    let panoSaveTimer = null;
-
     // 確定済みショット配列＆GPS
     let capturedShots = [];
     let currentGps = { lat: null, lon: null, updatedAt: null };
+    let previewModalShotIndex = -1;
+
+    // 消しゴム・拡大移動エディタ状態
+    const E = {
+        shotId: null,
+        img: null,
+        w: 0,
+        h: 0,
+        bs: 1,
+        bx: 0,
+        by: 0,
+        zm: 1,
+        zx: 0,
+        zy: 0,
+        px: 0,
+        py: 0,
+        undoStack: [],
+        isErasing: false,
+        prevImgPt: null,
+        cursorImgPt: null,
+        currentBatch: [],
+        panTimer: null,
+        rafPending: false,
+        saveTimer: null
+    };
 
     window.addEventListener('load', () => {
         requestGps(false);
+        initEditPanButtons();
     });
 
     // ============================================================
@@ -634,7 +671,7 @@
     }
 
     // ============================================================
-    // YOLOX-S モデル読み込み（Cache API対応・2分割結合）
+    // モデル読み込み（Cache API対応・2分割結合）
     // ============================================================
     async function fetchPartWithCache(url) {
         if ('caches' in window) {
@@ -659,16 +696,16 @@
 
     async function ensureOnnxSession() {
         if (ortSession) return ortSession;
-        if (!yoloxOrt) {
+        if (typeof ort === 'undefined') {
             throw new Error('推論エンジン(onnxruntime-web)の読み込みに失敗しました。通信環境を確認してください。');
         }
 
         statusText.innerText = '⏳ YOLOX-Sモデルを準備中（初回のみ数秒〜十数秒かかります）...';
         statusText.style.color = '#00796b';
 
-        yoloxOrt.env.wasm.wasmPaths = ORT_WASM_CDN;
-        yoloxOrt.env.wasm.numThreads = 1;
-        yoloxOrt.env.wasm.simd = true;
+        ort.env.wasm.wasmPaths = ORT_WASM_CDN;
+        ort.env.wasm.numThreads = 1;
+        ort.env.wasm.simd = true;
 
         const buffers = await Promise.all(ONNX_MODEL_PARTS.map(fetchPartWithCache));
         const totalLength = buffers.reduce((s, b) => s + b.byteLength, 0);
@@ -679,47 +716,11 @@
             offset += buf.byteLength;
         }
 
-        ortSession = await yoloxOrt.InferenceSession.create(merged, {
+        ortSession = await ort.InferenceSession.create(merged, {
             executionProviders: ['wasm'],
             graphOptimizationLevel: 'all'
         });
         return ortSession;
-    }
-
-    // ============================================================
-    // 深度推定AI（Depth Anything V2 Small / パノラマ限定オンデマンド）
-    // ============================================================
-    async function ensureDepthEstimator() {
-        if (depthEstimator) return depthEstimator;
-        const badge = document.getElementById('depthAiBadge');
-        badge.innerText = 'AI読込中...';
-
-        // Transformers.js 内部の ORT が古いグローバル window.ort を誤参照しないよう隔離
-        const prevGlobalOrt = window.ort;
-        window.ort = undefined;
-        try {
-            const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0');
-            env.allowLocalModels = false;
-            env.useBrowserCache = true;
-
-            let dv = 'wasm';
-            if (navigator.gpu) {
-                try {
-                    if (await navigator.gpu.requestAdapter()) dv = 'webgpu';
-                } catch (_) {}
-            }
-            depthEstimator = await pipeline('depth-estimation', 'onnx-community/depth-anything-v2-small', {
-                device: dv,
-                dtype: 'q8'
-            });
-            depthDeviceLabel = dv.toUpperCase();
-            badge.innerText = `解析済 (${depthDeviceLabel})`;
-            return depthEstimator;
-        } catch (err) {
-            window.ort = prevGlobalOrt;
-            badge.innerText = '読込失敗';
-            throw err;
-        }
     }
 
     // ============================================================
@@ -746,7 +747,7 @@
             floatData[area + i] = imgData[p + 1];     // G
             floatData[2 * area + i] = imgData[p];     // R
         }
-        return new yoloxOrt.Tensor('float32', floatData, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
+        return new ort.Tensor('float32', floatData, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
     }
 
     function calcIoU(a, b) {
@@ -920,20 +921,38 @@
         drawLogMarkers(overlayCtx, dets, w, h);
     }
 
+    function renderShotAnnotatedDataUrl(imgOrCanvas, ellipses, useGuide) {
+        const w = imgOrCanvas.naturalWidth || imgOrCanvas.width;
+        const h = imgOrCanvas.naturalHeight || imgOrCanvas.height;
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(imgOrCanvas, 0, 0, w, h);
+        if (useGuide) {
+            drawGuideFrame(ctx, w, h, false);
+        }
+        drawLogMarkers(ctx, ellipses, w, h);
+        return c.toDataURL('image/jpeg', 0.88);
+    }
+
     // ============================================================
     // ライブカメラ起動・復帰・ループ制御
     // ============================================================
     async function startOrResumeLiveCamera() {
         if (isBusyAction) return;
-        flushPendingPanoSave();
+        flushPendingEditSave();
+        stopEditPan();
         const btnStart = document.getElementById('btnStartCamera');
 
+        // すでにカメラ起動済み（編集画面からライブへ復帰）
         if (isCameraActive && mediaStream) {
             activeMode = 'live';
             isLivePaused = false;
+            E.shotId = null;
             stagePlaceholder.style.display = 'none';
-            panoPreviewWrap.style.display = 'none';
-            depthPanel.style.display = 'none';
+            editCanvasWrap.style.display = 'none';
+            editPanel.style.display = 'none';
             videoEl.style.display = 'block';
             overlayCanvas.style.display = 'block';
             liveHud.style.display = 'block';
@@ -946,12 +965,14 @@
             btnPause.innerText = '⏸ 一時停止';
             btnPause.className = 'btn btn-gray';
 
+            updateSummaryAndGrid();
             statusText.innerText = '✅ ライブ計測中：目印を黄色枠に合わせ「📸 撮影して合計へ加算」を押してください';
             statusText.style.color = '#2e7d32';
             startLiveLoop();
             return;
         }
 
+        // 初回カメラ起動
         btnStart.disabled = true;
         try {
             await ensureOnnxSession();
@@ -984,10 +1005,11 @@
             isCameraActive = true;
             isLivePaused = false;
             activeMode = 'live';
+            E.shotId = null;
 
             stagePlaceholder.style.display = 'none';
-            panoPreviewWrap.style.display = 'none';
-            depthPanel.style.display = 'none';
+            editCanvasWrap.style.display = 'none';
+            editPanel.style.display = 'none';
             videoEl.style.display = 'block';
             overlayCanvas.style.display = 'block';
             liveHud.style.display = 'block';
@@ -1000,6 +1022,7 @@
             document.getElementById('btnCapture').style.display = 'block';
             document.getElementById('btnPauseLive').style.display = 'block';
 
+            updateSummaryAndGrid();
             statusText.innerText = '✅ ライブ計測中：目印を黄色枠に合わせ「📸 撮影して合計へ加算」を押してください';
             statusText.style.color = '#2e7d32';
 
@@ -1090,7 +1113,7 @@
     }
 
     // ============================================================
-    // 【モード1】ライブワンタップ撮影＆即加算
+    // 【モード1】ライブワンタップ撮影＆即加算（あとから✏️修正可能）
     // ============================================================
     function triggerShutterFlash() {
         shutterFlash.classList.add('flash-on');
@@ -1129,21 +1152,27 @@
             const capCtx = cap.getContext('2d');
             capCtx.drawImage(videoEl, 0, 0, w, h);
 
+            const rawDataUrl = cap.toDataURL('image/jpeg', 0.88);
+
             isInferring = true;
             const { dets, elapsedSec } = await runInferenceOnCanvas(cap, true);
             isInferring = false;
 
-            drawGuideFrame(capCtx, w, h, false);
-            drawLogMarkers(capCtx, dets, w, h);
+            const compactEllipses = dets.map(d => ({ cx: d.cx, cy: d.cy, rx: d.rx, ry: d.ry }));
+            const annotatedDataUrl = renderShotAnnotatedDataUrl(cap, compactEllipses, true);
 
             const shot = {
                 id: Date.now(),
                 kind: 'ライブ',
-                count: dets.length,
+                useGuide: true,
+                count: compactEllipses.length,
+                ellipses: compactEllipses.map(e => ({ ...e })),
+                initialEllipses: compactEllipses.map(e => ({ ...e })),
                 timestamp: new Date().toLocaleString('ja-JP'),
                 lat: currentGps.lat,
                 lon: currentGps.lon,
-                annotatedDataUrl: cap.toDataURL('image/jpeg', 0.88)
+                rawDataUrl,
+                annotatedDataUrl
             };
             capturedShots.push(shot);
             updateSummaryAndGrid();
@@ -1174,14 +1203,15 @@
     }
 
     // ============================================================
-    // 【モード2】パノラマ写真読込（自動タイル分割・重複除去カウント）
+    // 【モード2】パノラマ写真読込（自動分割 → 即・消しゴム編集へ）
     // ============================================================
     document.getElementById('panoFileInput').addEventListener('change', async (e) => {
         const file = e.target.files[0];
         e.target.value = '';
         if (!file || isBusyAction) return;
 
-        flushPendingPanoSave();
+        flushPendingEditSave();
+        stopEditPan();
         isBusyAction = true;
         stopLiveLoop();
         if (isCameraActive) {
@@ -1191,7 +1221,6 @@
         const panoLabel = document.getElementById('btnLoadPanoLabel');
         const btnStart = document.getElementById('btnStartCamera');
         const btnCap = document.getElementById('btnCapture');
-        const btnPause = document.getElementById('btnPauseLive');
 
         panoLabel.style.opacity = '0.6';
         panoLabel.style.pointerEvents = 'none';
@@ -1211,6 +1240,7 @@
             const { workCanvas, isPanoramic } = createSafeWorkCanvas(img);
             const w = workCanvas.width;
             const h = workCanvas.height;
+            const rawDataUrl = workCanvas.toDataURL('image/jpeg', 0.88);
 
             const tiles = buildHorizontalTiles(w, h, isPanoramic);
             const allAccepted = [];
@@ -1244,8 +1274,7 @@
                         allAccepted.push({
                             x1: gx1, y1: d.y1, x2: gx2, y2: d.y2,
                             score: d.score,
-                            cx: gcx, cy: d.cy, rx: d.rx, ry: d.ry,
-                            normDepth: 1.0
+                            cx: gcx, cy: d.cy, rx: d.rx, ry: d.ry
                         });
                     }
                 }
@@ -1253,62 +1282,28 @@
 
             const finalDets = applyNms(allAccepted, PANO_MERGE_IOU, MAX_OBJECTS_TOTAL);
             const totalSec = ((performance.now() - tStart) / 1000).toFixed(2);
-            const baseKind = tiles.length > 1 ? `パノラマ(${tiles.length}分割)` : '写真';
+            const compactEllipses = finalDets.map(d => ({ cx: d.cx, cy: d.cy, rx: d.rx, ry: d.ry }));
+            const annotatedDataUrl = renderShotAnnotatedDataUrl(workCanvas, compactEllipses, false);
 
-            // マーカーなしの元キャンバスを保持し、プレビュー用キャンバスへ描画
-            panoPreviewCanvas.width = w;
-            panoPreviewCanvas.height = h;
-            panoPreviewCtx.clearRect(0, 0, w, h);
-            panoPreviewCtx.drawImage(workCanvas, 0, 0);
-            drawLogMarkers(panoPreviewCtx, finalDets, w, h);
-            const annotatedDataUrl = panoPreviewCanvas.toDataURL('image/jpeg', 0.88);
-
-            const shotId = Date.now();
             const shot = {
-                id: shotId,
-                kind: baseKind,
-                count: finalDets.length,
+                id: Date.now(),
+                kind: tiles.length > 1 ? `パノラマ(${tiles.length}分割)` : '写真',
+                useGuide: false,
+                count: compactEllipses.length,
+                ellipses: compactEllipses.map(e => ({ ...e })),
+                initialEllipses: compactEllipses.map(e => ({ ...e })),
                 timestamp: new Date().toLocaleString('ja-JP'),
                 lat: currentGps.lat,
                 lon: currentGps.lon,
+                rawDataUrl,
                 annotatedDataUrl
             };
             capturedShots.push(shot);
-            updateSummaryAndGrid();
+            const newIdx = capturedShots.length - 1;
 
-            // 深度スライダー用に最新パノラマの状態を保持
-            activePanoState = {
-                shotId,
-                baseKind,
-                rawCanvas: workCanvas,
-                allDets: finalDets,
-                depthMap: null,
-                dw: 0,
-                dh: 0,
-                minD: 0,
-                maxD: 1,
-                cutPct: 0,
-                maskCanvas: null
-            };
-            showDepthMask = false;
-            resetDepthPanelUiForNewPano();
+            await openShotInEditor(newIdx);
 
-            // ステージをパノラマ結果表示へ切替
-            activeMode = 'pano';
-            stagePlaceholder.style.display = 'none';
-            videoEl.style.display = 'none';
-            overlayCanvas.style.display = 'none';
-            liveHud.style.display = 'none';
-            panoPreviewWrap.style.display = 'block';
-            depthPanel.style.display = 'block';
-
-            btnStart.style.display = 'block';
-            btnStart.innerText = isCameraActive ? '📷 ライブカメラへ戻る' : '📷 ライブカメラ起動';
-            btnCap.style.display = 'none';
-            btnPause.style.display = 'none';
-
-            const grandTotal = getGrandTotal();
-            statusText.innerText = `✅ ${baseKind}で ${shot.count}本をカウント（${totalSec}秒）！奥の椪積を消したい場合は下の深度AIボタンをお試しください`;
+            statusText.innerText = `✅ ${shot.kind}で ${shot.count}本をカウント（${totalSec}秒）！誤検知は拡大＆消しゴムで消せます`;
             statusText.style.color = '#2e7d32';
         } catch (err) {
             isInferring = false;
@@ -1326,281 +1321,423 @@
     });
 
     // ============================================================
-    // パノラマ限定：深度AI解析 ＆ 奥の椪積スライダー制御
+    // 消しゴム ＆ 拡大・4方向移動エディタ（立木本数と同等の操作感）
     // ============================================================
-    function resetDepthPanelUiForNewPano() {
-        document.getElementById('depthInitBox').style.display = 'block';
-        document.getElementById('depthControlsBox').style.display = 'none';
-        document.getElementById('depthSlider').value = '0';
-        const btnRun = document.getElementById('btnRunDepth');
-        btnRun.disabled = false;
-        btnRun.innerText = '🧊 深度AIで奥の椪積をカット調整する';
-        const badge = document.getElementById('depthAiBadge');
-        badge.innerText = depthEstimator ? `準備済 (${depthDeviceLabel})` : '待機中';
-        const btnMask = document.getElementById('btnToggleDepthMask');
-        btnMask.innerText = '🎨 奥行きマップ確認: OFF';
-        btnMask.classList.remove('active-purple');
+    function getEditingShot() {
+        if (E.shotId === null) return null;
+        return capturedShots.find(s => s.id === E.shotId) || null;
     }
 
-    function sampleDepth3x3(u, v, imgW, imgH, dm, dw, dh) {
-        const dx = Math.round((u / imgW) * (dw - 1));
-        const dy = Math.round((v / imgH) * (dh - 1));
-        const arr = [];
-        for (let oy = -1; oy <= 1; oy++) {
-            for (let ox = -1; ox <= 1; ox++) {
-                const sx = Math.min(dw - 1, Math.max(0, dx + ox));
-                const sy = Math.min(dh - 1, Math.max(0, dy + oy));
-                arr.push(dm[sy * dw + sx]);
+    async function openShotInEditor(index) {
+        const shot = capturedShots[index];
+        if (!shot) return;
+
+        flushPendingEditSave();
+        stopEditPan();
+        stopLiveLoop();
+        if (isCameraActive) {
+            videoEl.pause();
+        }
+
+        const rawImg = await loadImg(shot.rawDataUrl);
+        E.shotId = shot.id;
+        E.img = rawImg;
+        E.w = rawImg.naturalWidth || rawImg.width;
+        E.h = rawImg.naturalHeight || rawImg.height;
+        E.zm = 1;
+        E.zx = E.w / 2;
+        E.zy = E.h / 2;
+        E.px = 0;
+        E.py = 0;
+        E.undoStack = [];
+        E.isErasing = false;
+        E.prevImgPt = null;
+        E.cursorImgPt = null;
+        E.currentBatch = [];
+
+        activeMode = 'edit';
+        stagePlaceholder.style.display = 'none';
+        videoEl.style.display = 'none';
+        overlayCanvas.style.display = 'none';
+        liveHud.style.display = 'none';
+        editCanvasWrap.style.display = 'block';
+        editPanel.style.display = 'block';
+
+        const btnStart = document.getElementById('btnStartCamera');
+        btnStart.style.display = 'block';
+        btnStart.innerText = isCameraActive ? '📷 ライブカメラへ戻る' : '📷 ライブカメラ起動';
+        document.getElementById('btnCapture').style.display = 'none';
+        document.getElementById('btnPauseLive').style.display = 'none';
+
+        fitEditView();
+        updateEditUi();
+        updateSummaryAndGrid();
+        requestEditDraw();
+
+        statusText.innerText = `✏️ #${index + 1} [${shot.kind}] を編集中：誤検知は指でなぞって消去、細かい箇所は「🔍 拡大」が使えます`;
+        statusText.style.color = '#e65100';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function fitEditView() {
+        const rc = editCanvasWrap.getBoundingClientRect();
+        if (rc.width <= 0 || rc.height <= 0) return;
+        const dp = Math.min(window.devicePixelRatio || 1, 2);
+        editCanvas.width = Math.round(rc.width * dp);
+        editCanvas.height = Math.round(rc.height * dp);
+        if (!E.img) return;
+        E.bs = Math.min(rc.width / E.w, rc.height / E.h);
+        E.bx = (rc.width - E.w * E.bs) / 2;
+        E.by = (rc.height - E.h * E.bs) / 2;
+        clampEditPan();
+    }
+
+    function clampEditPan() {
+        if (!E.img || E.zm <= 1) {
+            E.px = 0;
+            E.py = 0;
+            return;
+        }
+        const rc = editCanvasWrap.getBoundingClientRect();
+        const s = E.bs * E.zm;
+        const dw = E.w * s;
+        const dh = E.h * s;
+        const rx = E.bx + E.zx * E.bs - E.zx * s;
+        const ry = E.by + E.zy * E.bs - E.zy * s;
+        const minOx = dw > rc.width ? rc.width - dw : (rc.width - dw) / 2;
+        const maxOx = dw > rc.width ? 0 : minOx;
+        const minOy = dh > rc.height ? rc.height - dh : (rc.height - dh) / 2;
+        const maxOy = dh > rc.height ? 0 : minOy;
+        E.px = Math.max(minOx, Math.min(maxOx, rx + E.px)) - rx;
+        E.py = Math.max(minOy, Math.min(maxOy, ry + E.py)) - ry;
+    }
+
+    function getEditTransform() {
+        const s = E.bs * E.zm;
+        if (E.zm <= 1) return { s, ox: E.bx, oy: E.by };
+        return {
+            s,
+            ox: E.bx + E.zx * E.bs - E.zx * s + E.px,
+            oy: E.by + E.zy * E.bs - E.zy * s + E.py
+        };
+    }
+
+    function toEditImageCoords(clientX, clientY) {
+        const rc = editCanvas.getBoundingClientRect();
+        const { s, ox, oy } = getEditTransform();
+        return {
+            x: (clientX - rc.left - ox) / s,
+            y: (clientY - rc.top - oy) / s
+        };
+    }
+
+    function requestEditDraw() {
+        if (E.rafPending) return;
+        E.rafPending = true;
+        requestAnimationFrame(() => {
+            E.rafPending = false;
+            drawEditCanvas();
+        });
+    }
+
+    function drawEditCanvas() {
+        const shot = getEditingShot();
+        editCtx.save();
+        editCtx.setTransform(1, 0, 0, 1, 0, 0);
+        editCtx.clearRect(0, 0, editCanvas.width, editCanvas.height);
+        if (!E.img || !shot) {
+            editCtx.restore();
+            return;
+        }
+
+        const dp = Math.min(window.devicePixelRatio || 1, 2);
+        const { s, ox, oy } = getEditTransform();
+        editCtx.scale(dp, dp);
+        editCtx.translate(ox, oy);
+        editCtx.scale(s, s);
+
+        editCtx.drawImage(E.img, 0, 0, E.w, E.h);
+        if (shot.useGuide) {
+            drawGuideFrame(editCtx, E.w, E.h, false);
+        }
+        drawLogMarkers(editCtx, shot.ellipses, E.w, E.h);
+
+        // 消しゴムドラッグ中のブラシ円を表示
+        if (E.isErasing && E.cursorImgPt) {
+            const brushR = ERASER_SCREEN_RADIUS / s;
+            editCtx.save();
+            editCtx.beginPath();
+            editCtx.arc(E.cursorImgPt.x, E.cursorImgPt.y, brushR, 0, Math.PI * 2);
+            editCtx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+            editCtx.fill();
+            editCtx.lineWidth = 2 / s;
+            editCtx.strokeStyle = '#ff5252';
+            editCtx.stroke();
+            editCtx.restore();
+        }
+        editCtx.restore();
+    }
+
+    function updateEditUi() {
+        const shot = getEditingShot();
+        if (!shot) return;
+        const idx = capturedShots.findIndex(s => s.id === shot.id);
+        const isZoomed = E.zm > 1;
+
+        document.getElementById('editHudTitle').innerText = `#${idx + 1} ${shot.kind}`;
+        document.getElementById('editHudCount').innerText = shot.ellipses.length.toLocaleString();
+        document.getElementById('editHudZoom').innerText = `(${E.zm.toFixed(1)}x)`;
+
+        const erasedTotal = shot.initialEllipses.length - shot.ellipses.length;
+        document.getElementById('editPanelTitle').innerText =
+            `⚪ #${idx + 1} を編集中：残り ${shot.ellipses.length}本（消去 ${erasedTotal}本）— 指でなぞって消去`;
+
+        const btnZ = document.getElementById('btnEditZoom');
+        const btnZo = document.getElementById('btnEditZoomOut');
+        const btnZi = document.getElementById('btnEditZoomIn');
+        const panRow = document.getElementById('editPanRow');
+
+        btnZ.innerText = isZoomed ? `🔍 戻す (${E.zm.toFixed(1)}x)` : '🔍 拡大';
+        btnZ.classList.toggle('active', isZoomed);
+        btnZo.classList.toggle('vis', isZoomed);
+        btnZi.classList.toggle('vis', isZoomed);
+        panRow.classList.toggle('vis', isZoomed);
+        btnZo.disabled = !isZoomed || E.zm <= 1.5;
+        btnZi.disabled = !isZoomed || E.zm >= 6.0;
+
+        document.getElementById('btnEditUndo').disabled = E.undoStack.length === 0;
+        document.getElementById('btnEditResetAll').disabled = erasedTotal <= 0;
+    }
+
+    function toggleEditZoom() {
+        if (!E.img) return;
+        if (E.zm <= 1) {
+            E.zx = E.w / 2;
+            E.zy = E.h / 2;
+            E.zm = (E.w / E.h > 1.6) ? 2.5 : 2.0;
+            E.px = 0;
+            E.py = 0;
+            clampEditPan();
+        } else {
+            stopEditPan();
+            E.zm = 1;
+            E.px = 0;
+            E.py = 0;
+        }
+        updateEditUi();
+        requestEditDraw();
+    }
+
+    function stepEditZoom(delta) {
+        if (!E.img || E.zm <= 1) return;
+        E.zm = Math.min(6.0, Math.max(1.5, Math.round((E.zm + delta) * 10) / 10));
+        clampEditPan();
+        updateEditUi();
+        requestEditDraw();
+    }
+
+    function panEdit(dir) {
+        if (!E.img || E.zm <= 1) return;
+        const rc = editCanvasWrap.getBoundingClientRect();
+        const sx = Math.max(36, rc.width * 0.16);
+        const sy = Math.max(36, rc.height * 0.16);
+        if (dir === 'left') E.px += sx;
+        if (dir === 'right') E.px -= sx;
+        if (dir === 'up') E.py += sy;
+        if (dir === 'down') E.py -= sy;
+        clampEditPan();
+        requestEditDraw();
+    }
+
+    function stopEditPan() {
+        if (E.panTimer) {
+            clearInterval(E.panTimer);
+            E.panTimer = null;
+        }
+    }
+
+    function initEditPanButtons() {
+        document.querySelectorAll('[data-pan]').forEach(btn => {
+            const dir = btn.getAttribute('data-pan');
+            btn.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                panEdit(dir);
+                stopEditPan();
+                E.panTimer = setInterval(() => panEdit(dir), 95);
+            });
+            ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => {
+                btn.addEventListener(ev, stopEditPan);
+            });
+            btn.addEventListener('contextmenu', e => e.preventDefault());
+        });
+        window.addEventListener('blur', stopEditPan);
+    }
+
+    // 線分 (p1 -> p2) と点 (cx, cy) の最短距離（素早いなぞり抜け防止）
+    function distToSegment(px, py, x1, y1, x2, y2) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+        const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function eraseAlongSegment(p1, p2, isInitialTap) {
+        const shot = getEditingShot();
+        if (!shot || shot.ellipses.length === 0) return false;
+
+        const { s } = getEditTransform();
+        const brushImgR = ERASER_SCREEN_RADIUS / s;
+        const hitIndices = [];
+
+        for (let i = 0; i < shot.ellipses.length; i++) {
+            const e = shot.ellipses[i];
+            const dist = distToSegment(e.cx, e.cy, p1.x, p1.y, p2.x, p2.y);
+            const hitR = Math.max(e.rx, e.ry) * 0.85 + brushImgR * 0.72;
+            if (dist <= hitR) {
+                hitIndices.push(i);
             }
         }
-        arr.sort((a, b) => a - b);
-        return arr[4];
-    }
 
-    async function runDepthOnActivePano() {
-        if (!activePanoState || isBusyAction) return;
-        isBusyAction = true;
-
-        const btnRun = document.getElementById('btnRunDepth');
-        const badge = document.getElementById('depthAiBadge');
-        btnRun.disabled = true;
-        btnRun.innerText = '⏳ 深度AIを準備・解析しています...';
-        statusText.innerText = '🧊 深度AIで手前と奥の距離感を解析中...';
-        statusText.style.color = '#5e35b1';
-
-        try {
-            const est = await ensureDepthEstimator();
-            badge.innerText = '深度解析中...';
-
-            // 深度推論用に安全な解像度（長辺最大1024px）へ縮小して実行
-            const raw = activePanoState.rawCanvas;
-            const scale = Math.min(1, 1024 / Math.max(raw.width, raw.height));
-            const dwIn = Math.max(64, Math.round(raw.width * scale));
-            const dhIn = Math.max(64, Math.round(raw.height * scale));
-            const tmp = document.createElement('canvas');
-            tmp.width = dwIn;
-            tmp.height = dhIn;
-            tmp.getContext('2d').drawImage(raw, 0, 0, dwIn, dhIn);
-
-            const t0 = performance.now();
-            const res = await est(tmp.toDataURL('image/jpeg', 0.9));
-            const pred = res.predicted_depth;
-            const dims = pred.dims;
-            const dh = dims.length === 3 ? dims[1] : dims[0];
-            const dw = dims.length === 3 ? dims[2] : dims[1];
-            const dm = pred.data;
-
-            // 検出された全丸太の相対深度（大きいほど手前、小さいほど奥）を算出
-            let minD = Infinity;
-            let maxD = -Infinity;
-            for (let i = 0; i < activePanoState.allDets.length; i++) {
-                const d = activePanoState.allDets[i];
-                const dv = sampleDepth3x3(d.cx, d.cy, raw.width, raw.height, dm, dw, dh);
-                d.rawDepth = dv;
-                if (dv < minD) minD = dv;
-                if (dv > maxD) maxD = dv;
-            }
-            const span = (maxD > minD) ? (maxD - minD) : 1;
-            for (let i = 0; i < activePanoState.allDets.length; i++) {
-                const d = activePanoState.allDets[i];
-                d.normDepth = (maxD > minD) ? (d.rawDepth - minD) / span : 1.0;
-            }
-
-            activePanoState.depthMap = dm;
-            activePanoState.dw = dw;
-            activePanoState.dh = dh;
-            activePanoState.minD = minD;
-            activePanoState.maxD = maxD;
-            activePanoState.cutPct = 0;
-
-            const sec = ((performance.now() - t0) / 1000).toFixed(2);
-            badge.innerText = `解析完了 ${sec}秒 (${depthDeviceLabel})`;
-
-            document.getElementById('depthInitBox').style.display = 'none';
-            document.getElementById('depthControlsBox').style.display = 'block';
-            document.getElementById('depthSlider').value = '0';
-
-            applyDepthCutAndRender(true);
-            statusText.innerText = `✅ 深度解析完了（${sec}秒）！スライダーを右へ動かすと奥の丸太から順に除外されます`;
-            statusText.style.color = '#4527a0';
-        } catch (err) {
-            console.error(err);
-            alert('深度AIの解析に失敗しました: ' + err.message);
-            statusText.innerText = '深度AIエラー: ' + err.message;
-            statusText.style.color = '#c62828';
-            btnRun.disabled = false;
-            btnRun.innerText = '🧊 深度AIで奥の椪積をカット調整する';
-        } finally {
-            isBusyAction = false;
-        }
-    }
-
-    function onDepthSliderInput() {
-        if (!activePanoState || !activePanoState.depthMap) return;
-        activePanoState.cutPct = Number(document.getElementById('depthSlider').value) || 0;
-        applyDepthCutAndRender(false);
-    }
-
-    function stepDepthSlider(delta) {
-        if (!activePanoState || !activePanoState.depthMap) return;
-        const slider = document.getElementById('depthSlider');
-        const next = Math.max(0, Math.min(90, (Number(slider.value) || 0) + delta));
-        slider.value = String(next);
-        activePanoState.cutPct = next;
-        applyDepthCutAndRender(true);
-    }
-
-    function resetDepthSlider() {
-        if (!activePanoState || !activePanoState.depthMap) return;
-        document.getElementById('depthSlider').value = '0';
-        activePanoState.cutPct = 0;
-        applyDepthCutAndRender(true);
-    }
-
-    function toggleDepthMask() {
-        if (!activePanoState || !activePanoState.depthMap) return;
-        showDepthMask = !showDepthMask;
-        const btn = document.getElementById('btnToggleDepthMask');
-        btn.innerText = showDepthMask ? '🎨 奥行きマップ確認: ON' : '🎨 奥行きマップ確認: OFF';
-        btn.classList.toggle('active-purple', showDepthMask);
-        renderActivePanoPreviewOnly();
-    }
-
-    function getFilteredPanoDets() {
-        if (!activePanoState) return [];
-        const cutPct = activePanoState.cutPct;
-        if (cutPct <= 0 || !activePanoState.depthMap) {
-            return activePanoState.allDets;
-        }
-        const th = cutPct / 100;
-        return activePanoState.allDets.filter(d => d.normDepth >= th);
-    }
-
-    function buildDepthMaskOverlayCanvas(state) {
-        const mw = 240;
-        const mh = Math.max(60, Math.round(mw * (state.rawCanvas.height / state.rawCanvas.width)));
-        if (!state.maskCanvas || state.maskCanvas.width !== mw || state.maskCanvas.height !== mh) {
-            state.maskCanvas = document.createElement('canvas');
-            state.maskCanvas.width = mw;
-            state.maskCanvas.height = mh;
-        }
-        const mCtx = state.maskCanvas.getContext('2d');
-        const imgData = mCtx.createImageData(mw, mh);
-        const px = imgData.data;
-        const dm = state.depthMap;
-        const dw = state.dw;
-        const dh = state.dh;
-        const minD = state.minD;
-        const span = (state.maxD > minD) ? (state.maxD - minD) : 1;
-        const th = state.cutPct / 100;
-
-        for (let my = 0; my < mh; my++) {
-            const sy = Math.round((my / (mh - 1)) * (dh - 1)) * dw;
-            const row = my * mw;
-            for (let mx = 0; mx < mw; mx++) {
-                const sx = Math.round((mx / (mw - 1)) * (dw - 1));
-                const norm = (dm[sy + sx] - minD) / span;
-                const o = (row + mx) << 2;
-                if (state.cutPct > 0 && norm < th) {
-                    // カット対象（奥）を青暗くマスク
-                    px[o] = 15;
-                    px[o + 1] = 23;
-                    px[o + 2] = 66;
-                    px[o + 3] = 175;
-                } else {
-                    // 手前側をうっすら緑ハイライト
-                    px[o] = 34;
-                    px[o + 1] = 197;
-                    px[o + 2] = 94;
-                    px[o + 3] = 48;
+        // 単発タップでわずかに外れた場合、最寄りの1本を救済ヒット
+        if (hitIndices.length === 0 && isInitialTap) {
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let i = 0; i < shot.ellipses.length; i++) {
+                const e = shot.ellipses[i];
+                const d = Math.hypot(p2.x - e.cx, p2.y - e.cy) - Math.max(e.rx, e.ry);
+                if (d < brushImgR * 1.2 && d < bestDist) {
+                    bestDist = d;
+                    bestIdx = i;
                 }
             }
+            if (bestIdx !== -1) hitIndices.push(bestIdx);
         }
-        mCtx.putImageData(imgData, 0, 0);
-        return state.maskCanvas;
+
+        if (hitIndices.length === 0) return false;
+        for (let i = hitIndices.length - 1; i >= 0; i--) {
+            const [removed] = shot.ellipses.splice(hitIndices[i], 1);
+            E.currentBatch.push(removed);
+        }
+        shot.count = shot.ellipses.length;
+        document.getElementById('grandTotalEl').innerText = getGrandTotal().toLocaleString();
+        updateEditUi();
+        return true;
     }
 
-    function renderActivePanoPreviewOnly() {
-        if (!activePanoState) return;
-        const raw = activePanoState.rawCanvas;
-        const kept = getFilteredPanoDets();
+    editCanvas.addEventListener('pointerdown', (e) => {
+        if (activeMode !== 'edit' || !E.img) return;
+        e.preventDefault();
+        editCanvas.setPointerCapture(e.pointerId);
+        const pt = toEditImageCoords(e.clientX, e.clientY);
+        E.isErasing = true;
+        E.prevImgPt = pt;
+        E.cursorImgPt = pt;
+        E.currentBatch = [];
+        eraseAlongSegment(pt, pt, true);
+        requestEditDraw();
+    });
 
-        panoPreviewCanvas.width = raw.width;
-        panoPreviewCanvas.height = raw.height;
-        panoPreviewCtx.clearRect(0, 0, raw.width, raw.height);
-        panoPreviewCtx.drawImage(raw, 0, 0);
+    editCanvas.addEventListener('pointermove', (e) => {
+        if (!E.isErasing || activeMode !== 'edit') return;
+        e.preventDefault();
+        const pt = toEditImageCoords(e.clientX, e.clientY);
+        eraseAlongSegment(E.prevImgPt || pt, pt, false);
+        E.prevImgPt = pt;
+        E.cursorImgPt = pt;
+        requestEditDraw();
+    });
 
-        if (showDepthMask && activePanoState.depthMap) {
-            const mask = buildDepthMaskOverlayCanvas(activePanoState);
-            panoPreviewCtx.drawImage(mask, 0, 0, raw.width, raw.height);
+    function finishEraseStroke() {
+        if (!E.isErasing) return;
+        E.isErasing = false;
+        E.prevImgPt = null;
+        E.cursorImgPt = null;
+
+        if (E.currentBatch.length > 0) {
+            const n = E.currentBatch.length;
+            E.undoStack.push(E.currentBatch);
+            E.currentBatch = [];
+            const shot = getEditingShot();
+            if (shot) {
+                statusText.innerText = `⚪ ${n}本を消去しました（残り ${shot.count}本 / 全体合計 ${getGrandTotal()}本）`;
+                statusText.style.color = '#c62828';
+            }
+            updateEditUi();
+            scheduleCommitEditToShot();
         }
-        drawLogMarkers(panoPreviewCtx, kept, raw.width, raw.height);
+        requestEditDraw();
     }
 
-    function applyDepthCutAndRender(immediateSave) {
-        if (!activePanoState) return;
-        const totalAll = activePanoState.allDets.length;
-        const kept = getFilteredPanoDets();
-        const cutCount = totalAll - kept.length;
+    editCanvas.addEventListener('pointerup', finishEraseStroke);
+    editCanvas.addEventListener('pointercancel', finishEraseStroke);
 
-        document.getElementById('depthPctLabel').innerText = `${activePanoState.cutPct}%`;
-        document.getElementById('depthKeepNum').innerText = kept.length.toLocaleString();
-        document.getElementById('depthCutNum').innerText = cutCount.toLocaleString();
-
-        renderActivePanoPreviewOnly();
-
-        // 累計数値だけは即座に更新して手応えを反映
-        const targetShot = capturedShots.find(s => s.id === activePanoState.shotId);
-        if (targetShot) {
-            targetShot.count = kept.length;
-            targetShot.kind = activePanoState.cutPct > 0
-                ? `${activePanoState.baseKind}・奥カット`
-                : activePanoState.baseKind;
-            document.getElementById('grandTotalEl').innerText = getGrandTotal().toLocaleString();
-        }
-
-        if (panoSaveTimer) clearTimeout(panoSaveTimer);
-        if (immediateSave) {
-            commitActivePanoToShot();
-        } else {
-            panoSaveTimer = setTimeout(() => {
-                panoSaveTimer = null;
-                commitActivePanoToShot();
-            }, 140);
-        }
+    function undoEditErase() {
+        const shot = getEditingShot();
+        if (!shot || E.undoStack.length === 0) return;
+        const batch = E.undoStack.pop();
+        shot.ellipses.push(...batch);
+        shot.count = shot.ellipses.length;
+        updateEditUi();
+        requestEditDraw();
+        commitEditToShot();
+        statusText.innerText = `↩️ ${batch.length}本を元に戻しました（残り ${shot.count}本）`;
+        statusText.style.color = '#1565c0';
     }
 
-    function commitActivePanoToShot() {
-        if (!activePanoState) return;
-        const targetShot = capturedShots.find(s => s.id === activePanoState.shotId);
-        if (!targetShot) return;
+    function resetAllEditErase() {
+        const shot = getEditingShot();
+        if (!shot) return;
+        if (!confirm('この写真の消去内容をすべて元に戻しますか？')) return;
+        shot.ellipses = shot.initialEllipses.map(e => ({ ...e }));
+        shot.count = shot.ellipses.length;
+        E.undoStack = [];
+        updateEditUi();
+        requestEditDraw();
+        commitEditToShot();
+        statusText.innerText = `🔄 消去をすべて元に戻しました（${shot.count}本）`;
+        statusText.style.color = '#1565c0';
+    }
 
-        const raw = activePanoState.rawCanvas;
-        const kept = getFilteredPanoDets();
+    function scheduleCommitEditToShot() {
+        if (E.saveTimer) clearTimeout(E.saveTimer);
+        E.saveTimer = setTimeout(() => {
+            E.saveTimer = null;
+            commitEditToShot();
+        }, 120);
+    }
 
-        // 証拠写真には奥行きマップを混ぜず「元画像＋生き残ったマーカーのみ」を描画
-        const exportCanvas = document.createElement('canvas');
-        exportCanvas.width = raw.width;
-        exportCanvas.height = raw.height;
-        const eCtx = exportCanvas.getContext('2d');
-        eCtx.drawImage(raw, 0, 0);
-        drawLogMarkers(eCtx, kept, raw.width, raw.height);
-
-        targetShot.count = kept.length;
-        targetShot.kind = activePanoState.cutPct > 0
-            ? `${activePanoState.baseKind}・奥カット`
-            : activePanoState.baseKind;
-        targetShot.annotatedDataUrl = exportCanvas.toDataURL('image/jpeg', 0.88);
+    function commitEditToShot() {
+        const shot = getEditingShot();
+        if (!shot || !E.img) return;
+        shot.count = shot.ellipses.length;
+        shot.annotatedDataUrl = renderShotAnnotatedDataUrl(E.img, shot.ellipses, shot.useGuide);
         updateSummaryAndGrid();
     }
 
-    function flushPendingPanoSave() {
-        if (panoSaveTimer) {
-            clearTimeout(panoSaveTimer);
-            panoSaveTimer = null;
-            commitActivePanoToShot();
+    function flushPendingEditSave() {
+        if (E.saveTimer) {
+            clearTimeout(E.saveTimer);
+            E.saveTimer = null;
+            commitEditToShot();
         }
     }
+
+    if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => {
+            if (activeMode === 'edit') {
+                fitEditView();
+                requestEditDraw();
+            }
+        }).observe(editCanvasWrap);
+    }
+    window.addEventListener('resize', () => {
+        if (activeMode === 'edit') {
+            fitEditView();
+            requestEditDraw();
+        }
+    });
 
     // ============================================================
     // 画像読込・タイル分割ヘルパー
@@ -1713,41 +1850,53 @@
         section.style.display = 'block';
         btnShare.innerText = `📤 証拠写真をまとめてLINE等で共有（${capturedShots.length}枚・計${total}本）`;
 
-        grid.innerHTML = capturedShots.map((s, idx) => `
-            <div class="shot-card">
-                <button type="button" class="shot-del" onclick="deleteShot(${idx})" aria-label="削除">×</button>
-                <img src="${s.annotatedDataUrl}" alt="エリア${idx + 1}" onclick="openShotPreview(${idx})">
-                <div class="shot-meta">
-                    <span>#${idx + 1} ${s.kind}</span>
-                    <span class="shot-count">${s.count} 本</span>
+        grid.innerHTML = capturedShots.map((s, idx) => {
+            const isEditing = (activeMode === 'edit' && E.shotId === s.id);
+            return `
+                <div class="shot-card ${isEditing ? 'editing' : ''}">
+                    <button type="button" class="shot-del" onclick="deleteShot(${idx})" aria-label="削除">×</button>
+                    <img src="${s.annotatedDataUrl}" alt="エリア${idx + 1}" onclick="openShotPreview(${idx})">
+                    <div class="shot-meta">
+                        <span>#${idx + 1} ${s.kind}</span>
+                        <span class="shot-count">${s.count} 本</span>
+                    </div>
+                    <div class="shot-actions">
+                        <button type="button" class="shot-edit-btn" onclick="openShotInEditor(${idx})">
+                            ${isEditing ? '✏️ 編集中' : '✏️ 消しゴム修正'}
+                        </button>
+                    </div>
                 </div>
-            </div>
-        `).join('');
+            `;
+        }).join('');
     }
 
     function deleteShot(index) {
         if (!confirm(`#${index + 1}（${capturedShots[index].count}本）を削除しますか？`)) return;
         const [removed] = capturedShots.splice(index, 1);
-        if (activePanoState && removed && removed.id === activePanoState.shotId) {
-            activePanoState = null;
-            depthPanel.style.display = 'none';
-            if (activeMode === 'pano') {
-                panoPreviewWrap.style.display = 'none';
-                stagePlaceholder.style.display = 'block';
-                activeMode = 'idle';
-            }
+        if (activeMode === 'edit' && removed && removed.id === E.shotId) {
+            stopEditPan();
+            E.shotId = null;
+            E.img = null;
+            E.undoStack = [];
+            editCanvasWrap.style.display = 'none';
+            editPanel.style.display = 'none';
+            stagePlaceholder.style.display = 'block';
+            activeMode = 'idle';
         }
         updateSummaryAndGrid();
     }
 
     function clearAllShots() {
         if (!confirm('確定済みの全エリアと合計本数をリセットしますか？')) return;
-        flushPendingPanoSave();
+        flushPendingEditSave();
+        stopEditPan();
         capturedShots = [];
-        activePanoState = null;
-        depthPanel.style.display = 'none';
-        if (activeMode === 'pano') {
-            panoPreviewWrap.style.display = 'none';
+        if (activeMode === 'edit') {
+            E.shotId = null;
+            E.img = null;
+            E.undoStack = [];
+            editCanvasWrap.style.display = 'none';
+            editPanel.style.display = 'none';
             stagePlaceholder.style.display = 'block';
             activeMode = 'idle';
         }
@@ -1811,21 +1960,23 @@
         return c;
     }
 
-    function openLatestShotPreview() {
-        flushPendingPanoSave();
-        if (capturedShots.length > 0) {
-            openShotPreview(capturedShots.length - 1);
-        }
-    }
-
     async function openShotPreview(index) {
-        flushPendingPanoSave();
+        flushPendingEditSave();
         const shot = capturedShots[index];
         if (!shot) return;
+        previewModalShotIndex = index;
         const c = await renderStampedEvidenceCanvas(shot, index, capturedShots.length, getGrandTotal());
         document.getElementById('previewModalTitle').innerText = `#${index + 1}/${capturedShots.length} [${shot.kind}]（${shot.count}本）`;
         document.getElementById('previewModalImg').src = c.toDataURL('image/jpeg', 0.9);
         document.getElementById('previewModal').style.display = 'block';
+    }
+
+    function editFromPreviewModal() {
+        const idx = previewModalShotIndex;
+        closePreviewModal();
+        if (idx >= 0 && idx < capturedShots.length) {
+            openShotInEditor(idx);
+        }
     }
 
     function closePreviewModal() {
@@ -1833,7 +1984,7 @@
     }
 
     function buildReportText() {
-        flushPendingPanoSave();
+        flushPendingEditSave();
         const total = getGrandTotal();
         const latest = capturedShots[capturedShots.length - 1];
         const lat = (latest && latest.lat) || currentGps.lat;
@@ -1861,7 +2012,7 @@
     }
 
     async function shareEvidenceImages() {
-        flushPendingPanoSave();
+        flushPendingEditSave();
         if (capturedShots.length === 0) return;
         const btn = document.getElementById('btnShareAll');
         const oldText = btn.innerText;
