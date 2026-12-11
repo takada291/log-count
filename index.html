@@ -8,8 +8,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="丸太本数">
 
-    <!-- ONNX Runtime Web (WASM版 / MITライセンス) -->
-    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/ort.wasm.min.js"></script>
+    <!-- ONNX Runtime Web (ローカル同梱版 / MITライセンス) -->
+    <script src="./ort/ort.wasm.min.js"></script>
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-WXBP6CPKLP"></script>
     <script>
@@ -412,7 +412,7 @@
 
 <div class="card">
     <div class="header">
-        <h2>🪵 丸太本数 v0.3</h2>
+        <h2>🪵 丸太本数 v0.4</h2>
         <span class="badge">ライブ / パノラマ・消しゴム</span>
     </div>
 
@@ -516,7 +516,7 @@
     <div class="shots-section" id="shotsSection">
         <div class="shots-header">
             <h3>📸 確定済み一覧（タップで拡大 / ✏️で修正）</h3>
-            <button type="button" class="btn btn-outline" onclick="clearAllShots()" style="width:auto; padding:4px 10px; font-size:0.76rem; margin:0; color:#c62828; border-color:#ef9a9a;">
+            <button type="button" class="btn btn-outline" onclick="clearAllShots()" style="width:auto; padding:4px 10px; font-size:0.76rem; margin:0; color:#c62828; border-color:#ef9a9a; white-space:nowrap; flex-shrink:0;">
                 🗑️ 全リセット
             </button>
         </div>
@@ -567,7 +567,7 @@
         './yolox_s_log.onnx.part2'
     ];
     const MODEL_CACHE_NAME = 'log-count-yolox-v47';
-    const ORT_WASM_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/';
+    const ORT_WASM_CDN = './ort/';
     const MODEL_INPUT_SIZE = 640;
     const CONF_THRESHOLD = 0.15; // 多め検出 (15%以上) 固定
     const IOU_THRESHOLD = 0.50;
@@ -638,6 +638,11 @@
     window.addEventListener('load', () => {
         requestGps(false);
         initEditPanButtons();
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+                .then((reg) => reg.update())
+                .catch((err) => console.warn('SW register failed:', err));
+        }
     });
 
     // ============================================================
