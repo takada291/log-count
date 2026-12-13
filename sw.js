@@ -1,10 +1,10 @@
 // 丸太本数アプリ 専用 Service Worker（通常版 + WebGPU版 共存・完全オフライン対応）
-const CACHE_NAME = 'log-count-app-v0.5';
+const CACHE_NAME = 'log-count-app-v0.7';
 const MODEL_CACHE_NAME = 'log-count-yolox-v47';
-const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1';
+const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1-asyncify';
 
 // オフライン起動に必須の軽量コア資産
-// ※大容量のモデル(34MB)とWebGPU用WASM(28MB)は、それぞれの画面起動時に専用キャッシュへ保存
+// ※大容量のモデル(34MB)とWebGPU用WASMは、それぞれの画面起動時に専用キャッシュへ保存
 const PRECACHE_ASSETS = [
     './',
     './index.html',
@@ -13,7 +13,7 @@ const PRECACHE_ASSETS = [
     './ort/ort.wasm.min.js',
     './ort/ort-wasm-simd.wasm',
     './ort-webgpu/ort.webgpu.min.js',
-    './ort-webgpu/ort-wasm-simd-threaded.jsep.mjs'
+    './ort-webgpu/ort-wasm-simd-threaded.asyncify.mjs'
 ];
 
 self.addEventListener('install', (event) => {
@@ -28,12 +28,12 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) => Promise.all(
             keys.map((key) => {
-                // アプリ本体の古いキャッシュのみ削除し、学習済みモデル・WebGPU用WASMキャッシュは保護
+                // アプリ本体と旧WebGPU用WASMの古いキャッシュのみ削除し、学習済みモデルと現行キャッシュは保護
                 if (
                     key !== CACHE_NAME &&
                     key !== MODEL_CACHE_NAME &&
                     key !== WASM_CACHE_NAME &&
-                    key.startsWith('log-count-app-')
+                    (key.startsWith('log-count-app-') || key.startsWith('log-count-ort-webgpu-'))
                 ) {
                     return caches.delete(key);
                 }
@@ -53,7 +53,7 @@ self.addEventListener('fetch', (event) => {
     // 分割済みの大容量ファイル（ONNXモデル / WebGPU用WASM）は各HTML側の専用キャッシュ制御へ任せる
     if (
         url.pathname.includes('yolox_s_log.onnx.part') ||
-        url.pathname.includes('ort-wasm-simd-threaded.jsep.wasm.part')
+        url.pathname.includes('ort-wasm-simd-threaded.asyncify.wasm.part')
     ) {
         return;
     }
