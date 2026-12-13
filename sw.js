@@ -1,20 +1,25 @@
-// 丸太本数アプリ 専用 Service Worker（完全自立・オフライン対応）
-const CACHE_NAME = 'log-count-app-v0.4';
+// 丸太本数アプリ 専用 Service Worker（通常版 + WebGPU版 共存・完全オフライン対応）
+const CACHE_NAME = 'log-count-app-v0.5';
 const MODEL_CACHE_NAME = 'log-count-yolox-v47';
+const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1';
 
-// オフライン起動に必須のコア資産（モデル34MBはindex.html側の専用キャッシュで保持）
+// オフライン起動に必須の軽量コア資産
+// ※大容量のモデル(34MB)とWebGPU用WASM(28MB)は、それぞれの画面起動時に専用キャッシュへ保存
 const PRECACHE_ASSETS = [
     './',
     './index.html',
+    './webgpu.html',
     './icon_log-count.jpg',
     './ort/ort.wasm.min.js',
-    './ort/ort-wasm-simd.wasm'
+    './ort/ort-wasm-simd.wasm',
+    './ort-webgpu/ort.webgpu.min.js',
+    './ort-webgpu/ort-wasm-simd-threaded.jsep.mjs'
 ];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then((cache) => cache.addAll(PRECACHE_ASSETS))
+            .then((cache) => Promise.allSettled(PRECACHE_ASSETS.map((url) => cache.add(url))))
             .then(() => self.skipWaiting())
     );
 });
@@ -23,8 +28,13 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) => Promise.all(
             keys.map((key) => {
-                // アプリ本体の古いキャッシュのみ削除し、学習済みモデルキャッシュは保護
-                if (key !== CACHE_NAME && key !== MODEL_CACHE_NAME && key.startsWith('log-count-app-')) {
+                // アプリ本体の古いキャッシュのみ削除し、学習済みモデル・WebGPU用WASMキャッシュは保護
+                if (
+                    key !== CACHE_NAME &&
+                    key !== MODEL_CACHE_NAME &&
+                    key !== WASM_CACHE_NAME &&
+                    key.startsWith('log-count-app-')
+                ) {
                     return caches.delete(key);
                 }
                 return null;
@@ -40,26 +50,34 @@ self.addEventListener('fetch', (event) => {
     // GA4など外部ドメインへの通信はスルー（オフライン時でも本体へ影響させない）
     if (url.origin !== self.location.origin) return;
 
-    // 学習済みモデル(part1/part2)はindex.html側の専用キャッシュ制御へ任せる
-    if (url.pathname.includes('yolox_s_log.onnx.part')) return;
+    // 分割済みの大容量ファイル（ONNXモデル / WebGPU用WASM）は各HTML側の専用キャッシュ制御へ任せる
+    if (
+        url.pathname.includes('yolox_s_log.onnx.part') ||
+        url.pathname.includes('ort-wasm-simd-threaded.jsep.wasm.part')
+    ) {
+        return;
+    }
 
-    // ページ遷移（ルートURL含む）はネット優先・オフライン時はキャッシュ返却
+    // ページ遷移はURLごとにキャッシュ先を分離（通常版とWebGPU版の混在を防止）
     if (event.request.mode === 'navigate') {
+        const isWebGpuPage = url.pathname.endsWith('/webgpu.html');
+        const cacheKey = isWebGpuPage ? './webgpu.html' : './index.html';
+
         event.respondWith(
             fetch(event.request)
                 .then((res) => {
                     if (res && res.ok) {
                         const copy = res.clone();
-                        caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
+                        caches.open(CACHE_NAME).then((c) => c.put(cacheKey, copy));
                     }
                     return res;
                 })
-                .catch(() => caches.match('./index.html', { ignoreSearch: true }))
+                .catch(() => caches.match(cacheKey, { ignoreSearch: true }))
         );
         return;
     }
 
-    // JS・WASM・画像などの静的資産はキャッシュ優先（未取得ならネットから取得し保存）
+    // JS・MJS・WASM・画像などの静的資産はキャッシュ優先（未取得ならネットから取得し保存）
     event.respondWith(
         caches.match(event.request, { ignoreSearch: true }).then((cached) => {
             if (cached) return cached;
