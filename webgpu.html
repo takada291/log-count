@@ -68,6 +68,7 @@
             background: #e8f5e9;
             color: #2e7d32;
             border-color: #a5d6a7;
+            cursor: pointer;
         }
 
         /* 累計サマリーバー */
@@ -90,8 +91,20 @@
             font-weight: bold;
             text-align: center;
             color: #1565c0;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
             line-height: 1.4;
+        }
+        #fallbackReasonLine {
+            display: none;
+            font-size: 0.74rem;
+            color: #bf360c;
+            background: #fff3e0;
+            border: 1px solid #ffcc80;
+            border-radius: 6px;
+            padding: 5px 8px;
+            margin-bottom: 8px;
+            word-break: break-word;
+            line-height: 1.35;
         }
 
         /* カメラ・編集ステージ */
@@ -409,6 +422,7 @@
     </div>
 
     <div id="status-text">「ライブカメラ起動」または「パノラマ写真読込」を選んでください</div>
+    <div id="fallbackReasonLine"></div>
 
     <!-- ライブカメラ / 消しゴム編集ステージ -->
     <div class="stage-wrap" id="stageWrap">
@@ -551,7 +565,7 @@
     ];
     const MODEL_CACHE_NAME = 'log-count-yolox-v47';
     const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1';
-    const ORT_MJS_PATH = './ort-webgpu/ort-wasm-simd-threaded.jsep.mjs';
+    const ORT_DIR_PATH = './ort-webgpu/';
 
     const MODEL_INPUT_SIZE = 640;
     const CONF_THRESHOLD = 0.15;
@@ -570,6 +584,7 @@
     const editCtx = editCanvas.getContext('2d');
     const editPanel = document.getElementById('editPanel');
     const statusText = document.getElementById('status-text');
+    const fallbackReasonLine = document.getElementById('fallbackReasonLine');
     const stagePlaceholder = document.getElementById('stagePlaceholder');
     const liveHud = document.getElementById('liveHud');
     const liveCountNum = document.getElementById('liveCountNum');
@@ -581,7 +596,8 @@
     let ortSession = null;
     let activeBackend = null;        // 'webgpu' | 'wasm' | null
     let forceWasmFallback = false;   // WebGPU実行時エラー後にWASM固定へ切り替えるフラグ
-    let wasmBlobUrl = null;
+    let webgpuErrorReason = '';      // フォールバック時の原因診断メッセージ
+    let isWasmPrepared = false;
     let prepCanvas = null;
     let frameCanvas = null;
 
@@ -622,12 +638,25 @@
         if (activeBackend === 'webgpu') {
             backendBadge.innerText = '⚡ WebGPU稼働中';
             backendBadge.className = 'badge gpu-on';
+            backendBadge.onclick = null;
+            fallbackReasonLine.style.display = 'none';
+            fallbackReasonLine.innerText = '';
         } else if (activeBackend === 'wasm') {
-            backendBadge.innerText = '🐢 WASM自動切替';
+            backendBadge.innerText = webgpuErrorReason ? '🐢 WASM自動切替 ⓘ' : '🐢 WASM自動切替';
             backendBadge.className = 'badge wasm-on';
+            backendBadge.onclick = webgpuErrorReason
+                ? () => alert(`WebGPUからの自動切替理由:\n${webgpuErrorReason}`)
+                : null;
+            if (webgpuErrorReason) {
+                fallbackReasonLine.innerText = `※自動切替理由: ${webgpuErrorReason}`;
+                fallbackReasonLine.style.display = 'block';
+            }
         } else {
             backendBadge.innerText = '⚡ WebGPU高速版';
             backendBadge.className = 'badge';
+            backendBadge.onclick = null;
+            fallbackReasonLine.style.display = 'none';
+            fallbackReasonLine.innerText = '';
         }
     }
 
@@ -715,37 +744,43 @@
         statusText.innerText = '⏳ YOLOX-Sモデルと推論エンジンを準備中（初回のみ数秒かかります）...';
         statusText.style.color = '#00796b';
 
-        // 2分割したWASMファイルを結合してメモリへ展開（2回目以降はキャッシュから即読込）
-        if (!wasmBlobUrl) {
+        // 2分割したWASMを結合しArrayBufferとして直接渡す（Blob URLの重複確保・競合を回避）
+        if (!isWasmPrepared) {
             const wasmMerged = await fetchAndMergeParts(WASM_PARTS, WASM_CACHE_NAME);
-            ort.env.wasm.wasmBinary = wasmMerged;
-            wasmBlobUrl = URL.createObjectURL(new Blob([wasmMerged], { type: 'application/wasm' }));
+            ort.env.wasm.wasmBinary = wasmMerged.buffer;
+            isWasmPrepared = true;
         }
 
-        ort.env.wasm.wasmPaths = {
-            mjs: new URL(ORT_MJS_PATH, window.location.href).href,
-            wasm: wasmBlobUrl
-        };
+        // CDN検証時と同じ「ディレクトリURL文字列」形式で指定
+        ort.env.wasm.wasmPaths = new URL(ORT_DIR_PATH, window.location.href).href;
         ort.env.wasm.numThreads = 1;
         ort.env.wasm.simd = true;
 
         const mergedModel = await fetchAndMergeParts(ONNX_MODEL_PARTS, MODEL_CACHE_NAME);
 
         // 1. WebGPU を優先試行（未対応端末や初期化失敗時は自動で WASM へ）
-        if (!forceWasmFallback && 'gpu' in navigator && navigator.gpu) {
-            try {
-                const adapter = await navigator.gpu.requestAdapter();
-                if (adapter) {
-                    ortSession = await ort.InferenceSession.create(mergedModel, {
-                        executionProviders: ['webgpu'],
-                        graphOptimizationLevel: 'all'
-                    });
-                    activeBackend = 'webgpu';
-                    updateBackendBadge();
-                    return ortSession;
+        if (!forceWasmFallback) {
+            if (!('gpu' in navigator) || !navigator.gpu) {
+                webgpuErrorReason = 'ブラウザが WebGPU に非対応です';
+            } else {
+                try {
+                    const adapter = await navigator.gpu.requestAdapter();
+                    if (!adapter) {
+                        webgpuErrorReason = 'GPUアダプタを取得できませんでした (requestAdapter=null)';
+                    } else {
+                        ortSession = await ort.InferenceSession.create(mergedModel, {
+                            executionProviders: ['webgpu'],
+                            graphOptimizationLevel: 'all'
+                        });
+                        activeBackend = 'webgpu';
+                        webgpuErrorReason = '';
+                        updateBackendBadge();
+                        return ortSession;
+                    }
+                } catch (gpuErr) {
+                    console.warn('WebGPU session create failed, fallback to wasm:', gpuErr);
+                    webgpuErrorReason = `WebGPU初期化失敗: ${gpuErr && gpuErr.message ? gpuErr.message : String(gpuErr)}`;
                 }
-            } catch (gpuErr) {
-                console.warn('WebGPU session create failed, fallback to wasm:', gpuErr);
             }
         }
 
@@ -895,6 +930,7 @@
             // WebGPU実行時にエラーが出た場合、自動でWASMへ退避してリトライ
             if (activeBackend === 'webgpu') {
                 console.warn('WebGPU runtime error, falling back to WASM:', err);
+                webgpuErrorReason = `WebGPU推論失敗: ${err && err.message ? err.message : String(err)}`;
                 forceWasmFallback = true;
                 await releaseCurrentSession();
                 await ensureOnnxSession();
