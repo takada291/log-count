@@ -406,7 +406,7 @@
 
 <div class="card">
     <div class="header">
-        <h2>🪵 丸太本数 GPU v0.6</h2>
+        <h2>🪵 丸太本数 GPU v0.7</h2>
         <span class="badge" id="backendBadge">⚡ WebGPU高速版</span>
     </div>
 
@@ -553,19 +553,19 @@
 
 <script>
     // ============================================================
-    // YOLOX-S WebGPU設定（v47モデル・ローカル2分割WASM自動結合・多め検出15%固定）
+    // YOLOX-S WebGPU設定（v47モデル・ローカル2分割asyncify WASM自動結合・多め検出15%固定）
     // ============================================================
     const ONNX_MODEL_PARTS = [
         './yolox_s_log.onnx.part1',
         './yolox_s_log.onnx.part2'
     ];
     const WASM_PARTS = [
-        './ort-webgpu/ort-wasm-simd-threaded.jsep.wasm.part1',
-        './ort-webgpu/ort-wasm-simd-threaded.jsep.wasm.part2'
+        './ort-webgpu/ort-wasm-simd-threaded.asyncify.wasm.part1',
+        './ort-webgpu/ort-wasm-simd-threaded.asyncify.wasm.part2'
     ];
     const MODEL_CACHE_NAME = 'log-count-yolox-v47';
-    const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1';
-    const ORT_MJS_PATH = './ort-webgpu/ort-wasm-simd-threaded.jsep.mjs';
+    const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1-asyncify';
+    const ORT_MJS_PATH = './ort-webgpu/ort-wasm-simd-threaded.asyncify.mjs';
 
     const MODEL_INPUT_SIZE = 640;
     const CONF_THRESHOLD = 0.15;
@@ -744,7 +744,7 @@
         statusText.innerText = '⏳ YOLOX-Sモデルと推論エンジンを準備中（初回のみ数秒かかります）...';
         statusText.style.color = '#00796b';
 
-        // 2分割したWASMを結合しBlob URLとしてwasmPathsにのみ指定（wasmBinaryとの二重指定を廃止）
+        // 2分割したasyncify WASMを結合してBlob URLへ展開（2回目以降はキャッシュから即読込）
         if (!wasmBlobUrl) {
             const wasmMerged = await fetchAndMergeParts(WASM_PARTS, WASM_CACHE_NAME);
             wasmBlobUrl = URL.createObjectURL(new Blob([wasmMerged], { type: 'application/wasm' }));
