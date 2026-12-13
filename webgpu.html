@@ -406,7 +406,7 @@
 
 <div class="card">
     <div class="header">
-        <h2>🪵 丸太本数 GPU v0.5</h2>
+        <h2>🪵 丸太本数 GPU v0.6</h2>
         <span class="badge" id="backendBadge">⚡ WebGPU高速版</span>
     </div>
 
@@ -565,7 +565,7 @@
     ];
     const MODEL_CACHE_NAME = 'log-count-yolox-v47';
     const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1';
-    const ORT_DIR_PATH = './ort-webgpu/';
+    const ORT_MJS_PATH = './ort-webgpu/ort-wasm-simd-threaded.jsep.mjs';
 
     const MODEL_INPUT_SIZE = 640;
     const CONF_THRESHOLD = 0.15;
@@ -597,7 +597,7 @@
     let activeBackend = null;        // 'webgpu' | 'wasm' | null
     let forceWasmFallback = false;   // WebGPU実行時エラー後にWASM固定へ切り替えるフラグ
     let webgpuErrorReason = '';      // フォールバック時の原因診断メッセージ
-    let isWasmPrepared = false;
+    let wasmBlobUrl = null;
     let prepCanvas = null;
     let frameCanvas = null;
 
@@ -744,15 +744,16 @@
         statusText.innerText = '⏳ YOLOX-Sモデルと推論エンジンを準備中（初回のみ数秒かかります）...';
         statusText.style.color = '#00796b';
 
-        // 2分割したWASMを結合しArrayBufferとして直接渡す（Blob URLの重複確保・競合を回避）
-        if (!isWasmPrepared) {
+        // 2分割したWASMを結合しBlob URLとしてwasmPathsにのみ指定（wasmBinaryとの二重指定を廃止）
+        if (!wasmBlobUrl) {
             const wasmMerged = await fetchAndMergeParts(WASM_PARTS, WASM_CACHE_NAME);
-            ort.env.wasm.wasmBinary = wasmMerged.buffer;
-            isWasmPrepared = true;
+            wasmBlobUrl = URL.createObjectURL(new Blob([wasmMerged], { type: 'application/wasm' }));
         }
 
-        // CDN検証時と同じ「ディレクトリURL文字列」形式で指定
-        ort.env.wasm.wasmPaths = new URL(ORT_DIR_PATH, window.location.href).href;
+        ort.env.wasm.wasmPaths = {
+            mjs: new URL(ORT_MJS_PATH, window.location.href).href,
+            wasm: wasmBlobUrl
+        };
         ort.env.wasm.numThreads = 1;
         ort.env.wasm.simd = true;
 
@@ -785,13 +786,18 @@
         }
 
         // 2. WASM（CPU）フォールバック
-        ortSession = await ort.InferenceSession.create(mergedModel, {
-            executionProviders: ['wasm'],
-            graphOptimizationLevel: 'all'
-        });
-        activeBackend = 'wasm';
-        updateBackendBadge();
-        return ortSession;
+        try {
+            ortSession = await ort.InferenceSession.create(mergedModel, {
+                executionProviders: ['wasm'],
+                graphOptimizationLevel: 'all'
+            });
+            activeBackend = 'wasm';
+            updateBackendBadge();
+            return ortSession;
+        } catch (wasmErr) {
+            const wMsg = wasmErr && wasmErr.message ? wasmErr.message : String(wasmErr);
+            throw new Error(webgpuErrorReason ? `[WebGPU] ${webgpuErrorReason} / [WASM] ${wMsg}` : wMsg);
+        }
     }
 
     // ============================================================
