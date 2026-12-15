@@ -1,17 +1,14 @@
-// 丸太本数アプリ 専用 Service Worker（通常版 + WebGPU版 共存・完全オフライン対応）
-const CACHE_NAME = 'log-count-app-v0.7';
+// 丸太本数アプリ 専用 Service Worker（一本化・WebGPU+WASM自動切替・完全オフライン対応）
+const CACHE_NAME = 'log-count-app-v0.8';
 const MODEL_CACHE_NAME = 'log-count-yolox-v47';
 const WASM_CACHE_NAME = 'log-count-ort-webgpu-v1.31.1-asyncify';
 
 // オフライン起動に必須の軽量コア資産
-// ※大容量のモデル(34MB)とWebGPU用WASMは、それぞれの画面起動時に専用キャッシュへ保存
+// ※大容量のモデル(2分割)とWASM(2分割)は、HTML側の専用キャッシュ制御へ任せる
 const PRECACHE_ASSETS = [
     './',
     './index.html',
-    './webgpu.html',
     './icon_log-count.jpg',
-    './ort/ort.wasm.min.js',
-    './ort/ort-wasm-simd.wasm',
     './ort-webgpu/ort.webgpu.min.js',
     './ort-webgpu/ort-wasm-simd-threaded.asyncify.mjs'
 ];
@@ -28,7 +25,7 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) => Promise.all(
             keys.map((key) => {
-                // アプリ本体と旧WebGPU用WASMの古いキャッシュのみ削除し、学習済みモデルと現行キャッシュは保護
+                // アプリ本体と旧WebGPU用WASMの古いキャッシュのみ削除し、学習済みモデルと他アプリのキャッシュは保護
                 if (
                     key !== CACHE_NAME &&
                     key !== MODEL_CACHE_NAME &&
@@ -50,7 +47,7 @@ self.addEventListener('fetch', (event) => {
     // GA4など外部ドメインへの通信はスルー（オフライン時でも本体へ影響させない）
     if (url.origin !== self.location.origin) return;
 
-    // 分割済みの大容量ファイル（ONNXモデル / WebGPU用WASM）は各HTML側の専用キャッシュ制御へ任せる
+    // 分割済みの大容量ファイル（ONNXモデル / asyncify WASM）はHTML側の専用キャッシュ制御へ任せる
     if (
         url.pathname.includes('yolox_s_log.onnx.part') ||
         url.pathname.includes('ort-wasm-simd-threaded.asyncify.wasm.part')
@@ -58,26 +55,23 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // ページ遷移はURLごとにキャッシュ先を分離（通常版とWebGPU版の混在を防止）
+    // ページ遷移（ネットワーク優先、オフライン時はキャッシュされた index.html）
     if (event.request.mode === 'navigate') {
-        const isWebGpuPage = url.pathname.endsWith('/webgpu.html');
-        const cacheKey = isWebGpuPage ? './webgpu.html' : './index.html';
-
         event.respondWith(
             fetch(event.request)
                 .then((res) => {
                     if (res && res.ok) {
                         const copy = res.clone();
-                        caches.open(CACHE_NAME).then((c) => c.put(cacheKey, copy));
+                        caches.open(CACHE_NAME).then((c) => c.put('./index.html', copy));
                     }
                     return res;
                 })
-                .catch(() => caches.match(cacheKey, { ignoreSearch: true }))
+                .catch(() => caches.match('./index.html', { ignoreSearch: true }))
         );
         return;
     }
 
-    // JS・MJS・WASM・画像などの静的資産はキャッシュ優先（未取得ならネットから取得し保存）
+    // JS・MJS・画像などの静的資産はキャッシュ優先
     event.respondWith(
         caches.match(event.request, { ignoreSearch: true }).then((cached) => {
             if (cached) return cached;
